@@ -477,30 +477,43 @@ export function labs(lab, getYear, preferences) {
   $("#history").onclick = () => history();
   $("#bench").onclick = () => benchmark();
   $("#xray").onclick = () => benchmark(1);
+  const nationNames = {
+    CN: "中国 CN",
+    US: "美国 US",
+    JP: "日本 JP",
+    IN: "印度 IN",
+    IT: "意大利 IT",
+    DE: "德国 DE",
+    CA: "加拿大 CA",
+    NL: "荷兰 NL",
+    FR: "法国 FR",
+    GB: "英国 GB",
+    AU: "澳大利亚 AU",
+    KR: "韩国 KR",
+  };
   $("#countries").onclick = () => {
     panel(
-      "中美本土偏好",
-      "<p>2023 年各 240 篇中国和 368 篇美国样本。切换语义近邻数，观察本土参考占比扣除同辈基线后的顺序变化。</p>" +
+      "全球国别偏好对比",
+      "<p>基于语义同辈参照空间的全球主要科研国家本土引用偏好对照。切换语义近邻规模，观察扣除同辈存量基线后的排序反转。</p>" +
         select("neighbors", ["20", "50", "100"]) +
         '<div id="countriesView"></div>' +
-        dl("country.csv", "国家汇总"),
+        dl("country.csv", "国别完整汇总"),
     );
     const update = () => {
-      const a = lab.country.filter(
-        (d) =>
-          ["CN", "US"].includes(d.country) && d.k === +$("#neighbors").value,
-      );
+      const a = lab.country
+        .filter((d) => d.k === +$("#neighbors").value)
+        .sort((x, y) => y.excess - x.excess);
       $("#countriesView").innerHTML =
         table(
-          ["第一作者", "原始", "同辈基线", "超额"],
+          ["国家/地区", "原始", "同辈基线", "超额"],
           a.map((d) => [
-            d.country,
+            nationNames[d.country] || d.country,
             pct(d.raw),
             pct(d.peer_stock),
             pct(d.excess),
           ]),
         ) +
-        "<p>原始占比美国较高，扣除同辈存量后中国超额较高。样本对照不能推断个人偏好。</p>";
+        "<p>按原始本土率美国居首，但扣除语义同辈存量基线后中国、印度、日本等超额偏好显著反超，样本对照仅用于群体宏观观测。</p>";
     };
     $("#neighbors").onchange = update;
     update();

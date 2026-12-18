@@ -2,7 +2,7 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <title>SciScope-AI Atlas · 论文星图</title>
+    <title>SciScope-AI Atlas · 全球全学科科学星云</title>
     <meta
       name="viewport"
       content="width=device-width,initial-scale=1,viewport-fit=cover"
@@ -32,7 +32,7 @@
     <header>
       <button class="brand" id="home" aria-label="返回全景">
         <img src="mark.svg" alt="" />SciScope-AI <b>Atlas</b
-        ><span>OpenAlex</span>
+        ><span>全学科</span>
       </button>
       <div class="spot">
         <form id="form">
@@ -40,7 +40,7 @@
           ><input
             autocomplete="off"
             id="query"
-            placeholder="搜索标题、DOI、作者或期刊 · 本库与 OpenAlex"
+            placeholder="搜索全球学术文献：标题、DOI、学者或研究前沿"
             aria-label="搜索论文"
             maxlength="180"
           /><button id="go" aria-label="全网搜索"><kbd>↵</kbd></button>
@@ -48,8 +48,8 @@
         <div class="glass" id="results" hidden></div>
       </div>
       <nav>
-        <button id="quick">体检概览</button
-        ><button id="example">探索示例论文 ↗</button>
+        <button id="quick">诊断面板</button
+        ><button id="example">典范案例 ↗</button>
         <button id="about" data-i="info" aria-label="关于星图"></button>
       </nav>
     </header>
@@ -70,16 +70,16 @@
         ><button id="fold" aria-label="收起导航">‹</button>
       </div>
       <div class="scopes">
-        <button id="universe">全网 2.5 亿+ 文献星图</button
-        ><button id="deep">504 万深度校准核心</button>
+        <button id="universe">全球全学科星云</button
+        ><button id="deep">深度校准内核</button>
       </div>
       <div class="quality">
-        <button id="mist" aria-pressed="true">极简星云</button
-        ><button id="dense">全量星海</button
-        ><button id="focusGraph">焦点图谱</button>
+        <button id="mist" aria-pressed="true">星云全景</button
+        ><button id="dense">星海深潜</button
+        ><button id="focusGraph">知识图谱</button>
       </div>
       <button id="layers" class="glass" data-i="layers">
-        学科领域 <i data-i="down"></i>
+        全学科版图 <i data-i="down"></i>
       </button>
 
       <div id="menu" class="glass" hidden></div>
@@ -88,14 +88,14 @@
         <span>物理与工程</span><span>生命与医学</span><span>社会与人文</span
         ><span>数学与计算</span><span>环境与能源</span>
       </div>
-      <div class="treeTitle">26 学科 · 252 子领域 · 4,516 主题</div>
+      <div class="treeTitle">全学科知识谱系</div>
       <input
         id="filter"
-        placeholder="查找学科、英文主题…"
+        placeholder="检索任意学科或研究前沿…"
         aria-label="过滤星域"
       />
       <div id="regions"></div>
-      <button id="countries" data-i="globe">中美本土偏好</button>
+      <button id="countries" data-i="globe">国别偏好对比</button>
     </section>
     <div class="glass" id="region" hidden>
       <strong id="zoneTitle"></strong><small id="zoneCount"></small
@@ -168,8 +168,8 @@
         ><span>实质占比 <b id="share"></b></span><i data-i="next"></i>
       </button>
       <div class="switch" role="group" aria-label="切换视图">
-        <button id="atlas" aria-pressed="true">论文星图</button>
-        <button id="lab" aria-pressed="false">治理实验室</button>
+        <button id="atlas" aria-pressed="true">学术星云</button>
+        <button id="lab" aria-pressed="false">治理三难</button>
         <button id="bench" aria-pressed="false">开放基准</button>
       </div>
     </footer>

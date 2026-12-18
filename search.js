@@ -210,7 +210,7 @@ export function search({ layout, marks, ref, map, setYear, onPaper }) {
       "论文体检",
       badge(p) +
         '<small class="kind">' +
-        (p.live ? "OpenAlex 2.5亿全网实时接入" : "SciScope-AI 504万深度实测") +
+        (p.live ? "全球开放文献实时评估" : "SciScope-AI 深度校准实测") +
         '</small><div id="identity"><h3>' +
         esc(title(p)) +
         '</h3><small>正在获取论文详情…</small></div><p id="verdict"></p><div class="actions"><button id="network" class="primary">展开知识星云</button><button id="png">导出 PNG</button><button id="twin">孪生对照</button></div><h3>语义同辈空间</h3><div id="semantic"></div><div id="near">正在匹配同辈…</div><h3>诊断依据</h3>' +

@@ -177,8 +177,8 @@ export function navigation(map, layout, actions) {
     $("#deep").ariaPressed = String(!g);
     $("#total").textContent = num(sky.total);
     $("#era").textContent = g
-      ? "OpenAlex · " + sky.asof
-      : "SciScope-AI · 2000–2023";
+      ? "全球全学科开放文献"
+      : "深度校准内核 · 2000–2023";
     if (reset) {
       close();
       map.stream([], null, 1);
@@ -201,20 +201,28 @@ export function navigation(map, layout, actions) {
     "</small></button>";
   function tree() {
     const q = $("#filter").value.trim().toLowerCase();
-    const fields = regions.filter((r) => r.type === "fields");
+    const fields = regions
+      .filter((r) => r.type === "fields")
+      .sort(
+        (a, b) =>
+          (!global ? layout.counts[b.field] : b.count) -
+          (!global ? layout.counts[a.field] : a.count),
+      );
     let rows = fields;
     if (q)
       rows = regions
         .filter((r) =>
           (r.name + " " + sky[r.type][r.key][0]).toLowerCase().includes(q),
         )
+        .sort((a, b) => b.count - a.count)
         .slice(0, 80);
     else if (region && global) {
       const parent = region.sub || region.key;
-      rows =
+      rows = (
         region.type === "fields"
           ? regions.filter((t) => t.type === "subfields" && t.parent === parent)
-          : regions.filter((t) => t.sub === parent);
+          : regions.filter((t) => t.sub === parent)
+      ).sort((a, b) => b.count - a.count);
     }
     $("#regions").innerHTML =
       (!q && region && global
@@ -238,7 +246,7 @@ export function navigation(map, layout, actions) {
     tree();
     $("#region").hidden = false;
     $("#zoneTitle").textContent = a.name;
-    $("#zoneCount").textContent = num(a.count) + " 篇 · OpenAlex";
+    $("#zoneCount").textContent = num(a.count) + " 篇文献";
     map.visit(a);
   }
   map.onRegion(visit);

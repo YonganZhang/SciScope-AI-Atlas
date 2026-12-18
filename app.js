@@ -25,12 +25,12 @@ async function start() {
     (d) => d.axis === "citing" && d.field === "All",
   );
   const layers = [
-    "学科领域",
-    "四端排名偏移",
-    "上游起跑线",
-    "渠道可观测性",
-    "实质角色占比",
-    "理论三年漏选",
+    "全学科版图",
+    "综合失真偏移",
+    "起跑线基准",
+    "渠道可见度",
+    "实质知识贡献",
+    "长青理论盲区",
   ];
   const notes = [
     "",
@@ -55,7 +55,7 @@ async function start() {
   function layerHeading() {
     $("#menu").hidden = !wide.matches;
     $("#layers").innerHTML = wide.matches
-      ? "着色图层"
+      ? "诊断视角"
       : icon("layers") + layers[mode] + icon("down");
     document
       .querySelectorAll("[data-layer]")
@@ -87,8 +87,8 @@ async function start() {
       }),
   );
   $("#mode").textContent = window.fullAtlas
-    ? "全库 · 26 个学科"
-    : "地标版 · 26 个学科";
+    ? "全学科深度校准内核"
+    : "全学科核心地标";
   document
     .querySelectorAll(".ticks span")
     .forEach(

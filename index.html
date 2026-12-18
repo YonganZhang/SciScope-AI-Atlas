@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="space">
   <head>
     <meta charset="utf-8" />
     <title>SciScope-AI Atlas · 全球全学科科学星云</title>
@@ -7,12 +7,13 @@
       name="viewport"
       content="width=device-width,initial-scale=1,viewport-fit=cover"
     />
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="theme-color" content="#050812" />
     <meta name="referrer" content="no-referrer" />
     <link rel="icon" href="mark.svg" />
     <link rel="stylesheet" href="atlas.css" />
     <link rel="stylesheet" href="workspace.css" />
     <link rel="stylesheet" href="galaxy.css" />
+    <link rel="stylesheet" href="night.css" />
     <script src="mode.js"></script>
     <script type="module" src="app.js"></script>
   </head>
@@ -31,8 +32,7 @@
     </main>
     <header>
       <button class="brand" id="home" aria-label="返回全景">
-        <img src="mark.svg" alt="" />SciScope-AI <b>Atlas</b
-        ><span>全学科</span>
+        <img src="mark.svg" alt="" />SciScope-AI <b>Atlas</b><span>全学科</span>
       </button>
       <div class="spot">
         <form id="form">
@@ -48,6 +48,23 @@
         <div class="glass" id="results" hidden></div>
       </div>
       <nav>
+        <button id="theme" aria-label="切换到纸白">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.65"
+            stroke-linecap="round"
+          >
+            <g class="sun">
+              <circle cx="12" cy="12" r="4" />
+              <path
+                d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"
+              />
+            </g>
+            <path class="moon" d="M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z" />
+          </svg>
+        </button>
         <button id="quick">诊断面板</button
         ><button id="example">典范案例 ↗</button>
         <button id="about" data-i="info" aria-label="关于星图"></button>
@@ -153,6 +170,7 @@
         ><input
           aria-label="截至年份"
           id="time"
+          step="0.001"
           type="range"
           min="2000"
           max="2023"

@@ -1,3 +1,4 @@
+import { night, chart, nebula, beacon } from "./sky.js";
 import { $, esc, num, close } from "./ui.js";
 export async function fieldMap(layout, file, colors) {
   const [sky, zones] = await Promise.all(
@@ -20,9 +21,11 @@ export async function fieldMap(layout, file, colors) {
           0,
           0,
         );
-      grids[name] = { grid, lines };
+      grids[name] = { grid, lines, data: new Uint8Array(data) };
     }),
   );
+  // Warm the alternate texture before the clock starts, never during a year transition.
+  if (night()) for (const g of Object.values(grids)) g.glow = nebula(g.data);
   const regions = Object.entries(zones).map(([key, [x, y, r, field]]) => {
     const type = key.startsWith("T")
       ? "topics"
@@ -49,12 +52,15 @@ export async function fieldMap(layout, file, colors) {
     l,
     { ox, oy, W, H, w, h, z, scope, full, year, hit, selected },
   ) {
-    const { grid, lines } = grids[scope];
+    const g = grids[scope],
+      { grid, lines } = g;
+    const dark = night();
+    chart(c, { w, h, ox, oy, W, H, z });
     const global = scope === "global";
     c.save();
-    c.globalAlpha =
-      (full ? 0.27 : 1) * Math.min(1, 4 / z) * (global ? 1 : (year + 1) / 24);
-    c.drawImage(grid, ox, oy, W, H);
+    c.globalAlpha = (full ? 0.38 : 1) * Math.min(1, 5 / z);
+    if (dark) c.globalCompositeOperation = "screen";
+    c.drawImage(dark ? (g.glow ??= nebula(g.data)) : grid, ox, oy, W, H);
     c.beginPath();
     for (const path of lines) {
       let start = true;
@@ -66,7 +72,7 @@ export async function fieldMap(layout, file, colors) {
         start = false;
       }
     }
-    c.strokeStyle = "#65829455";
+    c.strokeStyle = dark ? "#bedafa32" : "#65829455";
     c.lineWidth = 0.8;
     c.stroke();
     c.restore();
@@ -100,14 +106,17 @@ export async function fieldMap(layout, file, colors) {
                 0.72 + Math.sqrt(count / 4000000) * 2 + Math.min(2, z * 0.15),
               );
       const color = colors[field];
-      l.beginPath();
-      l.arc(X, Y, radius, 0, Math.PI * 2);
-      l.fillStyle = color + (show ? "ed" : level === 1 ? "9f" : "72");
-      l.fill();
-      if (show) {
-        l.lineWidth = 1.35;
-        l.strokeStyle = "white";
-        l.stroke();
+      if (dark) beacon(l, X, Y, radius, color, true);
+      else {
+        l.beginPath();
+        l.arc(X, Y, radius, 0, Math.PI * 2);
+        l.fillStyle = color + (show ? "ed" : level === 1 ? "9f" : "72");
+        l.fill();
+        if (show) {
+          l.lineWidth = 1.35;
+          l.strokeStyle = "white";
+          l.stroke();
+        }
       }
       if (global || !level) hit.push({ X, Y, r: radius, obj: a });
 
@@ -118,6 +127,9 @@ export async function fieldMap(layout, file, colors) {
         tx = X - width / 2,
         ty = Y - radius - 25;
       if (
+        (w >= 1080 &&
+          !document.body.classList.contains("collapsed") &&
+          tx < 273) ||
         ty < 67 ||
         (w < 761 && ty < 193 && tx < 125) ||
         ty > h - 95 ||
@@ -132,9 +144,9 @@ export async function fieldMap(layout, file, colors) {
       l.textAlign = "center";
       l.lineWidth = 4;
       l.lineJoin = "round";
-      l.strokeStyle = "#ffffffef";
+      l.strokeStyle = dark ? "#060d1cc9" : "#ffffffef";
       l.strokeText(t, X, ty + 17);
-      l.fillStyle = "#253c52";
+      l.fillStyle = dark ? "#e2eeff" : "#253c52";
       l.fillText(t, X, ty + 17);
       hit.push({ X, Y, r: radius, obj: a, box: [tx, ty, width, 21] });
     }

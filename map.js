@@ -1,42 +1,82 @@
 import { fieldMap } from "./galaxy.js";
-const colors = [
+import { night, themeSwitch, beacon, smooth } from "./sky.js";
+const groups = [
   1, 1, 0, 0, 0, 4, 0, 1, 1, 3, 1, 4, 4, 2, 2, 1, 2, 0, 2, 3, 1, 1, 3, 2, 1, 1,
   5,
-].map(
-  (k) => ["#678bab", "#5c9ca0", "#bf7e90", "#777eae", "#d2a25d", "#99a5b4"][k],
-);
+];
+const colors = [];
+function palette() {
+  const tones = night()
+    ? ["#65b4ff", "#49e0de", "#ff85b6", "#bb98ff", "#ffbd65", "#b7c8e3"]
+    : ["#678bab", "#5c9ca0", "#bf7e90", "#777eae", "#d2a25d", "#99a5b4"];
+  groups.forEach((k, i) => (colors[i] = tones[k]));
+}
+// Inclusive year marks. During the interval (Y-1,Y] the new cohort fades to full light.
+function age(t, yr, id) {
+  return t + 1 - yr - ((Math.imul(id, 2654435761) >>> 16) / 65536) * 0.55;
+}
 const vs = `#version 300 es
 precision highp float;
+precision highp int;
 layout(location=0) in vec2 xy;
 layout(location=1) in vec2 yf;
 layout(location=2) in vec4 metrics;
 layout(location=3) in vec2 extra;
+layout(location=4) in uint paper;
 uniform vec4 camera;
 uniform vec4 options;
 uniform vec3 palette[27];
+uniform float opacity;
+uniform bool dark;
+uniform bool mist;
+uniform bool landmark;
 out vec4 ink;
+out vec2 light;
 void main(){
-vec2 pos=xy*camera.xy+camera.zw;
-gl_Position=vec4(pos,0.,1.);
-if(yf.x>options.x)gl_Position.x=3.;
-int m=int(options.y);
-float v=0.;
-if(m==5)v=extra.x;else if(m>0)v=metrics[m-1];
-vec3 c=palette[int(yf.y)];
-bool missing=v>254.;
-if(m>0){
-float t=v/254.;
-c=missing?vec3(.62,.67,.71):mix(mix(vec3(.06,.54,.55),vec3(.88,.68,.24),min(1.,t*2.)),vec3(.82,.21,.40),max(0.,2.*t-1.));}
-gl_PointSize=options.z*(1.2+extra.y*.009+(m==5&&v==254.?3.:0.));
-float strength=.56+extra.y*.00055;
-if(m==0)strength=mix(gl_VertexID%19==0?.64:.025,strength,options.w);
-ink=vec4(c,missing?.14:strength);
+  float phase=float((paper*2654435761u)>>16u)/65536.;
+  float age=options.x+1.-yf.x-phase*.55;
+  gl_Position=vec4(xy*camera.xy+camera.zw,0.,1.);
+  if(age<=0.){gl_Position.x=3.;gl_PointSize=1.;return;}
+  int m=int(options.y);
+  float v=m==5?extra.x:(m==0?0.:metrics[m-1]);
+  vec3 c=palette[int(yf.y)];
+  bool missing=v>254.;
+  if(m>0){
+    float t=v/254.;
+    c=missing?vec3(.62,.67,.71):mix(mix(vec3(.06,.61,.6),vec3(.94,.71,.30),min(1.,t*2.)),vec3(.87,.24,.46),max(0.,2.*t-1.));
+  }
+  float visible=smoothstep(0.,.45,age);
+  float flare=4.*visible*(1.-visible);
+  float impact=extra.y/255.;
+  float size=1.2+extra.y*.009+(m==5&&v==254.?3.:0.);
+  float detail=smoothstep(0.,4.,options.w);
+  float gain=m==0?mix(.32,.85,detail):.84;
+  if(mist)gain=.38+.26*detail;
+  gl_PointSize=options.z*size*(dark?3.6:1.35)*(1.+flare*1.7);
+  if(landmark){
+    gain=1.08;
+    gl_PointSize=options.z*(dark?26.:9.)*(1.+flare*.48);
+  }
+  ink=vec4(mix(c,mix(vec3(.4,1.,.94),vec3(1.,.81,.42),phase),flare*.89),
+           opacity*(missing?.18:gain)*visible*(1.+flare*2.));
+  light=vec2(smoothstep(.72,.97,impact),flare);
 }`;
 const fs = `#version 300 es
 precision mediump float;
+uniform bool dark;
 in vec4 ink;
+in vec2 light;
 out vec4 result;
-void main(){float r=length(gl_PointCoord-.5);result=vec4(ink.rgb,ink.a*(1.-smoothstep(.28,.5,r)));}`;
+void main(){
+ vec2 p=abs(gl_PointCoord*2.-1.);
+ float r=dot(p,p);
+ if(r>1.)discard;
+ float core=exp(-r*35.);
+ float halo=exp(-r*5.)*.26;
+ float spikes=light.x*.38*exp(-min(p.x,p.y)*32.-r*3.);
+ float a=dark?core+halo+spikes:exp(-r*2.7);
+ result=vec4(mix(ink.rgb,vec3(1.),dark?core*.84:0.),min(1.,a*ink.a));
+}`;
 function renderer(canvas) {
   const gl = canvas.getContext("webgl2", { alpha: true, antialias: false });
   if (!gl) return null;
@@ -59,23 +99,14 @@ function renderer(canvas) {
   const loc = (k) => gl.getUniformLocation(prog, k);
   const cam = loc("camera"),
     opt = loc("options");
-  gl.uniform3fv(
-    loc("palette[0]"),
-    colors.flatMap((c) =>
-      c
-        .slice(1)
-        .match(/../g)
-        .map((a) => parseInt(a, 16) / 255),
-    ),
-  );
+  const paletteLoc = loc("palette[0]"),
+    alpha = loc("opacity"),
+    dark = loc("dark"),
+    mist = loc("mist"),
+    landmark = loc("landmark");
   gl.enable(gl.BLEND);
-  gl.blendFuncSeparate(
-    gl.SRC_ALPHA,
-    gl.ONE_MINUS_SRC_ALPHA,
-    gl.ONE,
-    gl.ONE_MINUS_SRC_ALPHA,
-  );
-  for (let i = 0; i < 4; i++) gl.enableVertexAttribArray(i);
+  for (let i = 0; i < 5; i++) gl.enableVertexAttribArray(i);
+  let style;
   return {
     upload(bytes) {
       const b = gl.createBuffer();
@@ -84,17 +115,41 @@ function renderer(canvas) {
       return b;
     },
     drop: (b) => gl.deleteBuffer(b),
-    draw(tiles, camera, options) {
+    draw(tiles, camera, options, soft) {
+      if (style !== night()) {
+        style = night();
+        gl.uniform1i(dark, +style);
+        gl.uniform3fv(
+          paletteLoc,
+          colors.flatMap((c) =>
+            c
+              .slice(1)
+              .match(/../g)
+              .map((a) => parseInt(a, 16) / 255),
+          ),
+        );
+        gl.blendFuncSeparate(
+          gl.SRC_ALPHA,
+          style ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA,
+          gl.ONE,
+          gl.ONE_MINUS_SRC_ALPHA,
+        );
+      }
+      gl.uniform1i(mist, +soft);
+
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.uniform4fv(cam, camera);
       gl.uniform4fv(opt, options);
-      for (let t of tiles) {
+      for (const { tile: t, weight } of tiles) {
+        gl.uniform1f(alpha, weight);
+        gl.uniform1i(landmark, t.landmark ? 1 : 0);
         gl.bindBuffer(gl.ARRAY_BUFFER, t.buffer);
         gl.vertexAttribPointer(0, 2, gl.UNSIGNED_SHORT, true, 16, 4);
         gl.vertexAttribPointer(1, 2, gl.UNSIGNED_BYTE, false, 16, 8);
         gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, false, 16, 10);
         gl.vertexAttribPointer(3, 2, gl.UNSIGNED_BYTE, false, 16, 14);
+        gl.vertexAttribIPointer(4, 1, gl.UNSIGNED_INT, 16, 0);
         gl.drawArrays(gl.POINTS, 0, t.b.length / 16);
       }
     },
@@ -106,6 +161,18 @@ export async function createMap({ layout, marks, pick, toast }) {
     base = $("#base"),
     labels = $("#labels"),
     tip = $("#hint");
+  let ready = false;
+  function refreshTheme() {
+    palette();
+    if (!ready) return;
+    for (const dot of document.querySelectorAll("[data-zone] i")) {
+      const region = fields.byKey[dot.parentElement.dataset.zone];
+      if (region) dot.style.background = colors[region.field];
+    }
+    redraw();
+  }
+  themeSwitch(refreshTheme);
+  palette();
   const gpu = renderer(el),
     ctx = gpu ? null : el.getContext("2d");
   const stage = $("#stage");
@@ -131,7 +198,9 @@ export async function createMap({ layout, marks, pick, toast }) {
     ticket = 0,
     selected = null;
   const stars = source.map(
-    ([id, w, year, field, title, x, y, sx, sy, semantic]) => ({
+    ([id, w, year, field, title, x, y, sx, sy, semantic], index) => ({
+      // The semantic cohort is sorted by descending observed citations.
+      milestone: index < 100,
       id,
       w,
       year,
@@ -178,8 +247,13 @@ export async function createMap({ layout, marks, pick, toast }) {
     year = 23,
     mode = 0,
     active = [],
+    previous = [],
+    transition = 0,
+    highlights,
+    lastSelection,
     timer,
     frame,
+    dirty = false,
     request = 0,
     animation = 0,
     view = "";
@@ -203,33 +277,57 @@ export async function createMap({ layout, marks, pick, toast }) {
   let lastPaint = null,
     settle,
     previewFrame = 0;
-  function render() {
+  function render(timeOnly = false) {
     frame = 0;
+    // A queued tile fade must not swallow a camera, selection or theme change.
+    const reuse = timeOnly === true && !dirty;
+    dirty = false;
     bounds();
     lastPaint = { ox, oy, W, H };
     surface.style.transform = "none";
+    const lod = Math.log2(z);
     const dot =
-      Math.min(
-        2.8,
-        (w < 761 ? 0.74 : 1.05) *
-          Math.max(1, Math.sqrt(z / Math.max(1, 2 ** (active[0]?.level || 0)))),
-      ) * (year < 7 ? 1.3 : 1);
-    const raw = scope === "core" && full;
-    hit = [];
-    drawn = raw ? { active, ox, oy, W, H, year, dot, mode } : null;
+      (w < 761 ? 0.81 : 1.08) *
+      (1 + 0.45 * smooth(lod / 5) + 1.25 * smooth((lod - 5) / 2.5));
+    const raw = scope === "core" && full,
+      dark = night();
+    const blend = smooth((performance.now() - transition) / 335);
+    if (blend >= 1) previous = [];
+    const layers = [];
+    for (const tile of previous)
+      if (!active.includes(tile)) layers.push({ tile, weight: 1 - blend });
+    for (const tile of active)
+      layers.push({
+        tile,
+        weight: previous.length && !previous.includes(tile) ? blend : 1,
+      });
+    if (previous.length && scope === "core")
+      frame = requestAnimationFrame(() => render(true));
+    const visible = raw
+      ? layers
+      : scope === "core" && gpu
+        ? layers.map(({ tile, weight }) => ({ tile: tile.soft, weight }))
+        : [];
+    drawn = visible.length ? { visible, ox, oy, W, H, year, dot, mode } : null;
     el.dataset.zoom = z.toFixed(2);
-    if (gpu)
+    el.dataset.time = (2000 + year).toFixed(4);
+    const glow = () =>
       gpu.draw(
-        raw ? active : [],
+        highlights ? [...visible, { tile: highlights, weight: 1 }] : visible,
         [(W * 2) / w, (-H * 2) / h, (ox * 2) / w - 1, 1 - (oy * 2) / h],
-        [year, mode, dpr * dot, Math.min(1, (z - 1) * 1.3)],
+        [year, mode, dpr * dot, lod],
+        !raw,
       );
-    else {
+    if (!gpu) {
       prepare(el);
-      for (const { b, u } of raw ? active : []) {
-        ctx.globalAlpha = mode || z > 1.6 ? 0.68 : 0.18;
+      for (const {
+        tile: { b, u, ids },
+        weight,
+      } of visible) {
         for (let j = 0; j < b.length; j += 16) {
-          if (b[j + 8] > year) continue;
+          const a = age(year, b[j + 8], ids[j / 4]);
+          if (a <= 0) continue;
+          ctx.globalAlpha = weight * smooth(a / 0.45) * 0.68;
           const X = ox + (W * u[j / 2 + 2]) / 65535,
             Y = oy + (H * u[j / 2 + 3]) / 65535;
           if (X < 0 || X > w || Y < 0 || Y > h) continue;
@@ -248,6 +346,20 @@ export async function createMap({ layout, marks, pick, toast }) {
         }
       }
     }
+    // Keep static labels and the density texture off the animation hot path.
+    const showSelection =
+      selected && (selected.live || selected.year <= year + 2000);
+    if (gpu && reuse && showSelection === lastSelection) {
+      glow();
+      return;
+    }
+    lastSelection = showSelection;
+    const luminous = [];
+    if (highlights) {
+      gpu.drop(highlights.buffer);
+      highlights = null;
+    }
+    hit = [];
     const p = prepare(base),
       l = prepare(labels);
     fields.paint(p, l, {
@@ -264,7 +376,12 @@ export async function createMap({ layout, marks, pick, toast }) {
       hit,
       selected,
     });
-    const gap = z < 1.5 ? (w < 761 ? 30 : 34) : z < 6 ? 23 : 16;
+    const gap =
+      (w < 761 ? 30 : 34) - 11 * smooth(lod / 2) - 7 * smooth((lod - 2) / 2);
+    const threads = new Map();
+    const threadAlpha =
+      smooth((lod - 0.25) / 1.5) * (1 - smooth((lod - 3.4) / 1.4));
+
     const occupied = new Set(),
       anchors = hit.filter((m) => !m.box),
       textRects = hit.filter((m) => m.box).map((m) => m.box);
@@ -298,18 +415,55 @@ export async function createMap({ layout, marks, pick, toast }) {
       )
         return;
       occupied.add(key);
+      if (scope === "core" && gpu && m.star) {
+        luminous.push(m);
+        hit.push({ obj: m, X, Y, r, animated: true });
+        return;
+      }
       l.fillStyle = color;
       l.strokeStyle = "white";
       l.lineWidth = 1;
       l.beginPath();
       l.arc(X, Y, r, 0, 2 * Math.PI);
-      l.fill();
-      l.stroke();
+      if (dark) {
+        const tint = color.slice(0, 7);
+        if (threadAlpha && m.star) {
+          let near = null,
+            best = 126 ** 2;
+          const list = threads.get(m.field) || [];
+          for (const item of list) {
+            const d = (X - item.X) ** 2 + (Y - item.Y) ** 2;
+            if (d < best && item.degree < 2) {
+              near = item;
+              best = d;
+            }
+          }
+          if (near) {
+            p.save();
+            p.globalAlpha = 0.25 * threadAlpha * (1 - best / 24000);
+            p.strokeStyle = tint;
+            p.lineWidth = 0.8;
+            p.beginPath();
+            p.moveTo(X, Y);
+            p.lineTo(near.X, near.Y);
+            p.stroke();
+            p.restore();
+            near.degree++;
+          }
+          list.push({ X, Y, degree: near ? 1 : 0 });
+          threads.set(m.field, list);
+        }
+        beacon(l, X, Y, r, tint, !m.star || m.milestone);
+      } else {
+        l.fill();
+        l.stroke();
+      }
       hit.push({ obj: m, X, Y, r });
     };
     if (!full) {
       for (const m of stars) {
-        if (!m.title || (scope === "core" && m.year - 2000 > year)) continue;
+        if (!m.title || (scope === "core" && !gpu && m.year - 2000 > year))
+          continue;
         const global = scope === "global",
           x = global ? m.sx : m.x,
           y = global ? m.sy : m.y;
@@ -320,32 +474,54 @@ export async function createMap({ layout, marks, pick, toast }) {
           global ? { ...m, x, y } : m,
           X,
           Y,
-          z < 1.5 ? 4.4 : 5.4,
+          4.4 + smooth(lod / 2),
           colors[m.field],
         );
       }
-      if (scope === "core" && z >= 5)
-        for (const { b, u, ids } of active)
-          for (let j = 0; j < b.length; j += 16) {
-            if (b[j + 8] > year) continue;
-            const id = ids[j / 4],
-              field = b[j + 9],
-              x = u[j / 2 + 2] / 65535,
-              y = u[j / 2 + 3] / 65535;
-            const X = ox + x * W,
-              Y = oy + y * H;
-            if (X < 0 || Y < 0 || X > w || Y > h) continue;
-            point(
-              known.get(id) || { id, x, y, field, year: 2000 + b[j + 8] },
+      if (scope === "global" && dark) {
+        // Dim satellites are actual titled works and use their own hit radii.
+        const density = Math.min(1, 0.36 + lod * 0.26);
+        for (const m of stars) {
+          if (!m.title) continue;
+          const X = ox + m.sx * W,
+            Y = oy + m.sy * H;
+          if (X < 0 || Y < 0 || X > w || Y > h) continue;
+          const k = (Math.imul(m.id, 2654435761) >>> 16) / 65536;
+          const r = (0.38 + 1.24 * k ** 4) * (1 + 0.37 * smooth(lod / 3));
+          p.globalAlpha = density * (0.4 + k * 0.58);
+          p.fillStyle = colors[m.field];
+          p.beginPath();
+          p.arc(X, Y, r, 0, 2 * Math.PI);
+          p.fill();
+          if (r >= 1)
+            hit.push({
+              obj: { ...m, x: m.sx, y: m.sy },
               X,
               Y,
-              3 + b[j + 15] / 115,
-              colors[field] + "c9",
-            );
-          }
+              r,
+              satellite: true,
+            });
+        }
+        p.globalAlpha = 1;
+      }
     }
     for (const m of stream) point(m, ox + m.x * W, oy + m.y * H, 7, "#bd721b");
-    if (selected && (selected.live || selected.year <= year + 2000)) {
+    if (luminous.length) {
+      const b = new Uint8Array(luminous.length * 16),
+        v = new DataView(b.buffer);
+      luminous.forEach((m, i) => {
+        const j = 16 * i;
+        v.setUint32(j, m.id, true);
+        v.setUint16(j + 4, Math.round(65535 * m.x), true);
+        v.setUint16(j + 6, Math.round(65535 * m.y), true);
+        b[j + 8] = m.year - 2000;
+        b[j + 9] = m.field;
+        b[j + 15] = m.milestone ? 255 : 120;
+      });
+      highlights = { landmark: true, b, buffer: gpu.upload(b) };
+    }
+    if (gpu) glow();
+    if (showSelection) {
       const X = ox + selected.x * W,
         Y = oy + selected.y * H;
       l.strokeStyle = "#bd771a";
@@ -379,6 +555,7 @@ export async function createMap({ layout, marks, pick, toast }) {
   function redraw(change = false) {
     bounds();
     if (change && lastPaint) {
+      dirty = true;
       document.body.classList.add("moving");
       if (!previewFrame) previewFrame = requestAnimationFrame(preview);
       clearTimeout(settle);
@@ -388,7 +565,10 @@ export async function createMap({ layout, marks, pick, toast }) {
       }, 125);
       clearTimeout(timer);
       timer = setTimeout(load, 110);
-    } else if (!frame) frame = requestAnimationFrame(render);
+    } else {
+      dirty = true;
+      if (!frame) frame = requestAnimationFrame(() => render());
+    }
   }
   function fetchTile(name) {
     if (cache.has(name)) {
@@ -442,16 +622,49 @@ export async function createMap({ layout, marks, pick, toast }) {
     try {
       const next = await Promise.all(names.map(fetchTile));
       if (id !== request) return;
+      if (
+        scope === "core" &&
+        active.length &&
+        active[0]?.level !== next[0]?.level
+      ) {
+        previous = active;
+        transition = performance.now();
+      } else previous = [];
       active = next;
       view = key;
-      for (let t of next) if (gpu && !t.buffer) t.buffer = gpu.upload(t.b);
+      for (const t of next)
+        if (gpu && !t.buffer) {
+          t.buffer = gpu.upload(t.b);
+          const data = new Uint8Array(t.b.length);
+          let end = 0;
+          for (let j = 0; j < t.b.length; j += 16) {
+            // Stable sample across tile levels, with additional luminous landmarks.
+            if (
+              Math.imul(t.ids[j / 4], 1597334677) >>> 0 > 540000000 &&
+              t.b[j + 15] < 210
+            )
+              continue;
+            data.set(t.b.subarray(j, j + 16), end);
+            end += 16;
+          }
+          const b = data.slice(0, end);
+          t.soft = {
+            b,
+            u: new Uint16Array(b.buffer),
+            ids: new Uint32Array(b.buffer),
+            buffer: gpu.upload(b),
+          };
+        }
       let total = [...cache.values()].reduce((s, t) => s + t.b.length, 0);
       for (let [name, t] of cache) {
         if (total <= 24000000) break;
-        if (!next.includes(t)) {
+        if (!next.includes(t) && !previous.includes(t)) {
           cache.delete(name);
           total -= t.b.length;
-          if (t.buffer) gpu.drop(t.buffer);
+          if (t.buffer) {
+            gpu.drop(t.buffer);
+            gpu.drop(t.soft.buffer);
+          }
         }
       }
       el.dataset.level = level;
@@ -536,25 +749,32 @@ export async function createMap({ layout, marks, pick, toast }) {
     const X = ((clientX - rect.left) * w) / rect.width,
       Y = ((clientY - rect.top) * h) / rect.height;
     let best = Infinity,
+      foreground = false,
       result = null,
       region = null;
     for (const t of hit) {
+      if (t.animated && age(year, t.obj.year - 2000, t.obj.id) < 0.04) continue;
       if (t.box) {
         const [a, b, c, d] = t.box;
         if (X >= a && X <= a + c && Y >= b && Y <= b + d) region = t.obj;
         continue;
       }
+      if (t.satellite && (foreground || region)) continue;
       const d = (X - t.X) ** 2 + (Y - t.Y) ** 2;
       if (d <= t.r ** 2 && d <= best) {
         best = d;
         result = t.obj;
+        foreground = !t.satellite;
       }
     }
     if (drawn) {
-      const { active, ox, oy, W, H, year, dot, mode } = drawn;
-      for (const { b, u, ids } of active)
+      const { visible, ox, oy, W, H, year, dot } = drawn;
+      for (const {
+        tile: { b, u, ids },
+        weight,
+      } of visible)
         for (let j = 0; j < b.length; j += 16) {
-          if (b[j + 8] > year) continue;
+          if (weight < 0.08 || age(year, b[j + 8], ids[j / 4]) < 0.04) continue;
           const x = u[j / 2 + 2] / 65535,
             y = u[j / 2 + 3] / 65535;
           const d = (ox + W * x - X) ** 2 + (oy + H * y - Y) ** 2;
@@ -677,6 +897,7 @@ export async function createMap({ layout, marks, pick, toast }) {
   window.addEventListener("resize", resize);
   resize();
   await load();
+  ready = true;
   return {
     featured,
     profile,
@@ -716,10 +937,13 @@ export async function createMap({ layout, marks, pick, toast }) {
       redraw();
     },
     fly,
-    update: (t, m) => {
+    update: (t, m, playing = false) => {
       year = t - 2000;
       mode = m;
-      redraw();
+      if (playing && lastPaint) {
+        if (frame) cancelAnimationFrame(frame);
+        render(true);
+      } else redraw();
     },
   };
 }

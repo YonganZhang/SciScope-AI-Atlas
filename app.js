@@ -14,7 +14,8 @@ async function start() {
   let actions,
     mode = 0,
     year = 2023,
-    timer;
+    timer,
+    displayed;
   const map = await createMap({
     layout,
     marks,
@@ -94,9 +95,9 @@ async function start() {
     .forEach(
       (s) => (s.style.left = ((+s.textContent - 2000) / 23) * 100 + "%"),
     );
-  function draw() {
+  function annual(year) {
     $("#year").textContent = year;
-    $("#time").value = year;
+
     desk.indicateYear(year);
     $("#count").textContent = num(
       layout.years.slice(0, year - 1999).reduce((a, b) => a + b),
@@ -113,61 +114,84 @@ async function start() {
     $("#share").textContent =
       (year === 2023 ? pct(series[17].substantive_standardized) + " → " : "") +
       pct(d.substantive_standardized);
-    const pos = (year - 2000) * 20;
-    $("#spark").innerHTML =
-      '<path d="M' +
-      pos +
-      ' 0v44" stroke="#8294a6" stroke-dasharray="2,3"/>' +
-      ["mean_refs", "substantive_standardized"]
-        .map((k, i) => {
-          const v = series.map((d) => d[k]),
-            c = i ? "#cb5575" : "#14897c",
-            h = v.map(
-              (x) =>
-                40 -
-                (35 * (x - Math.min(...v))) / (Math.max(...v) - Math.min(...v)),
-            );
-          return (
-            '<polyline stroke="' +
-            c +
-            '" stroke-width="2" fill="none" stroke-linejoin="round" points="' +
-            h.map((y, t) => [t * 20, y].join(",")).join(" ") +
-            '"/><circle cx="' +
-            pos +
-            '" cy="' +
-            h[year - 2000] +
-            '" r="3.5" fill="' +
-            c +
-            '" stroke="white"/>'
-          );
-        })
-        .join("");
-    map.update(year, mode);
-    sync();
+  }
+  const tracks = ["mean_refs", "substantive_standardized"].map((k) => {
+    const v = series.map((d) => d[k]),
+      lo = Math.min(...v),
+      hi = Math.max(...v);
+    return v.map((x) => 40 - (35 * (x - lo)) / (hi - lo));
+  });
+  const spark = $("#spark");
+  spark.innerHTML =
+    '<path d="M0 0v44" stroke="#8294a6" stroke-dasharray="2,3"/>' +
+    tracks
+      .map((v, i) => {
+        const color = i ? "#cb5575" : "#14897c";
+        return (
+          '<polyline stroke="' +
+          color +
+          '" stroke-width="2" fill="none" stroke-linejoin="round" points="' +
+          v.map((y, t) => [t * 20, y].join(",")).join(" ") +
+          '"/><circle r="3.5" fill="' +
+          color +
+          '" stroke="white"/>'
+        );
+      })
+      .join("");
+  const dots = spark.querySelectorAll("circle");
+  function draw(playing = false) {
+    const completed = Math.floor(year),
+      t = year - 2000,
+      k = completed - 2000,
+      pos = t * 20;
+    if (displayed !== completed) {
+      displayed = completed;
+      annual(completed);
+    }
+    $("#time").value = year;
+    spark.firstChild.setAttribute("transform", "translate(" + pos + " 0)");
+    tracks.forEach((v, i) => {
+      dots[i].setAttribute("cx", pos);
+      dots[i].setAttribute(
+        "cy",
+        v[k] + (year - completed) * ((v[k + 1] ?? v[k]) - v[k]),
+      );
+    });
+    map.update(year, mode, playing);
+    if (!playing) sync();
   }
   function pause() {
-    clearInterval(timer);
+    cancelAnimationFrame(timer);
     timer = null;
+    document.body.classList.remove("playing");
     $("#play").innerHTML = icon("play");
     $("#play").ariaLabel = "播放";
+    sync();
   }
   $("#play").onclick = () => {
     if (timer) return pause();
-    if (year === 2023) year = 2000;
-    draw();
+    document.body.classList.add("playing");
+    const from = year >= 2023 ? 2000 : year;
+    year = from;
+    draw(true);
+    let start;
+    function tick(now) {
+      start ??= now;
+      year = Math.min(2023, from + ((now - start) * 23) / 12000);
+      draw(true);
+      if (year >= 2023) pause();
+      else timer = requestAnimationFrame(tick);
+    }
     $("#play").innerHTML = icon("pause");
     $("#play").ariaLabel = "暂停";
-    timer = setInterval(() => {
-      year++;
-      draw();
-      if (year >= 2023) pause();
-    }, 670);
+    timer = requestAnimationFrame(tick);
   };
   $("#time").oninput = (e) => {
     pause();
     year = +e.target.value;
     draw();
   };
+  $("#universe").addEventListener("click", pause);
   $("#home").onclick = () => {
     close();
     pause();
@@ -179,7 +203,7 @@ async function start() {
     draw();
   };
   const desk = buildDesk(lab, ref, map.featured, () => actions);
-  labs(lab, () => year, desk.preferences);
+  labs(lab, () => Math.floor(year), desk.preferences);
   $("#atlas").onclick = () => {
     close();
     $("#results").hidden = true;
@@ -207,7 +231,7 @@ async function start() {
         line("已建 DOI / 本地题名", "5,012,100 / 21,192") +
         line("语义同辈样本 / 留出校准", "20,000 / 5,000") +
         line("语境双模型标注", "1,200 条") +
-        "<h3>如何阅读</h3><p>学科、主题、参考规模及引用角色共同决定布局。距离不代表语义相似度。轮廓为完整时期密度，年份控制累计发表论文，诊断使用固定观察窗口。概览抽样显示，分母按全库统计。</p><p>排名偏移取年内原始三年引用与滚动结构模型百分位差的绝对值。理论漏选指三年原始引用未入前 10%，后在第 6–10 年独立引用进入前 10% 的理论主题代理。</p><p>语义邻居与双模型语境标注各自来自有限样本。论文定位不能推断个人质量。两条趋势线各按自身范围缩放。点击年度统计查看精确分母。</p><p>Corpus Verified 表示本库命中，模型值单独标识。Live OpenAlex Estimate 表示依据公开元数据实时估算。搜索、点选、星域加载和缺题名悬停会向 OpenAlex 查询元数据。论文详情与邻域缓存在本机，分享链接只保存作品号与视图参数。地标版对有题名的核心论文和预置地标回配实测，其余返回实时估算。</p>",
+        "<h3>如何阅读</h3><p>学科、主题、参考规模及引用角色共同决定布局。距离不代表语义相似度。轮廓为完整时期密度，年份控制累计发表论文，诊断使用固定观察窗口。播放时，星点按论文标识在两个年末之间渐显，年内亮起顺序不代表真实发表日期。光晕与星尘用于显示，星团细线连接同学科近处星点；单篇知识图谱单独标注引用与语义关系。概览抽样显示，分母按全库统计。</p><p>排名偏移取年内原始三年引用与滚动结构模型百分位差的绝对值。理论漏选指三年原始引用未入前 10%，后在第 6–10 年独立引用进入前 10% 的理论主题代理。</p><p>语义邻居与双模型语境标注各自来自有限样本。论文定位不能推断个人质量。两条趋势线各按自身范围缩放。点击年度统计查看精确分母。</p><p>Corpus Verified 表示本库命中，模型值单独标识。Live OpenAlex Estimate 表示依据公开元数据实时估算。搜索、点选、星域加载和缺题名悬停会向 OpenAlex 查询元数据。论文详情与邻域缓存在本机，分享链接只保存作品号与视图参数。地标版对有题名的核心论文和预置地标回配实测，其余返回实时估算。</p>",
     );
   draw();
   await restore(actions);

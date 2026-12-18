@@ -55,7 +55,7 @@ export async function restore(actions) {
   if (initial.get("density") === "all") $("#dense").click();
   if (Number.isInteger(lens) && lens >= 1 && lens <= 5)
     $('[data-layer="' + lens + '"]').click();
-  if (Number.isInteger(year) && year >= 2000 && year <= 2023 && year !== 2023) {
+  if (Number.isFinite(year) && year >= 2000 && year <= 2023 && year !== 2023) {
     $("#time").value = year;
     $("#time").dispatchEvent(new Event("input"));
   }

@@ -28,6 +28,7 @@
         ></canvas>
         <canvas id="labels"></canvas>
       </div>
+      <div id="reticle" hidden aria-hidden="true"></div>
       <div id="hint" hidden></div>
     </main>
     <header>
@@ -119,10 +120,16 @@
       ><button id="latest">全网最新</button
       ><button id="popular">高引论文</button><button id="exitZone">×</button>
     </div>
+    <div id="cohort" aria-hidden="true">
+      <span id="birthYear"></span><span id="birthCount"></span>
+      <i></i>
+    </div>
     <section class="tools glass">
+      <button id="reset" aria-label="返回一倍全景" title="返回一倍全景">
+        1.00×
+      </button>
       <button id="plus" data-i="plus" aria-label="放大"></button>
       <button id="minus" data-i="minus" aria-label="缩小"></button>
-      <button id="reset" data-i="focus" aria-label="全景"></button>
     </section>
     <div class="caption">
       <small id="era"></small><strong id="total"></strong>
@@ -158,7 +165,7 @@
     <footer class="glass">
       <div class="play">
         <button id="play" data-i="play" aria-label="播放"></button>
-        <div><strong id="year">2023</strong><small>截至该年</small></div>
+        <div><strong id="year">2023</strong><small>截至年末</small></div>
       </div>
       <div class="timeline">
         <svg

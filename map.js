@@ -72,7 +72,8 @@ void main(){
  float r=dot(p,p);
  if(r>1.)discard;
  float core=exp(-r*35.);
- float halo=exp(-r*5.)*.26;
+ float halo=exp(-r*5.)*(.26+.18*light.y);
+ halo+=light.y*.068*exp(-300.*(r-.51)*(r-.51));
  float spikes=light.x*.38*exp(-min(p.x,p.y)*32.-r*3.);
  float a=dark?core+halo+spikes:exp(-r*2.7);
  result=vec4(mix(ink.rgb,vec3(1.),dark?core*.84:0.),min(1.,a*ink.a));
@@ -235,6 +236,7 @@ export async function createMap({ layout, marks, pick, toast }) {
   let w,
     h,
     dpr,
+    pixelRatio,
     w0,
     h0,
     x = 0.5,
@@ -273,7 +275,21 @@ export async function createMap({ layout, marks, pick, toast }) {
     p.clearRect(0, 0, w, h);
     return p;
   }
-  const surface = $("#surface");
+  const surface = $("#surface"),
+    scale = $("#reset"),
+    reticle = $("#reticle");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  function clearHover() {
+    ticket++;
+    tip.hidden = reticle.hidden = true;
+  }
+  function showScale() {
+    const value = z.toFixed(2);
+    if (el.dataset.zoom !== value) {
+      el.dataset.zoom = value;
+      scale.textContent = value + "×";
+    }
+  }
   let lastPaint = null,
     settle,
     previewFrame = 0;
@@ -309,13 +325,13 @@ export async function createMap({ layout, marks, pick, toast }) {
         ? layers.map(({ tile, weight }) => ({ tile: tile.soft, weight }))
         : [];
     drawn = visible.length ? { visible, ox, oy, W, H, year, dot, mode } : null;
-    el.dataset.zoom = z.toFixed(2);
+    showScale();
     el.dataset.time = (2000 + year).toFixed(4);
     const glow = () =>
       gpu.draw(
         highlights ? [...visible, { tile: highlights, weight: 1 }] : visible,
         [(W * 2) / w, (-H * 2) / h, (ox * 2) / w - 1, 1 - (oy * 2) / h],
-        [year, mode, dpr * dot, lod],
+        [year, mode, pixelRatio * dot, lod],
         !raw,
       );
     if (!gpu) {
@@ -440,7 +456,7 @@ export async function createMap({ layout, marks, pick, toast }) {
           }
           if (near) {
             p.save();
-            p.globalAlpha = 0.25 * threadAlpha * (1 - best / 24000);
+            p.globalAlpha = 0.19 * threadAlpha * (1 - best / 24000);
             p.strokeStyle = tint;
             p.lineWidth = 0.8;
             p.beginPath();
@@ -539,6 +555,15 @@ export async function createMap({ layout, marks, pick, toast }) {
   function preview() {
     previewFrame = 0;
     if (!lastPaint) return;
+    if (
+      Math.abs(Math.log(W / lastPaint.W)) > 0.48 ||
+      Math.abs(ox - (lastPaint.ox * W) / lastPaint.W) > w * 0.55 ||
+      Math.abs(oy - (lastPaint.oy * H) / lastPaint.H) > h * 0.55
+    ) {
+      if (frame) cancelAnimationFrame(frame);
+      render();
+      return;
+    }
     const sx = W / lastPaint.W,
       sy = H / lastPaint.H;
     surface.style.transform =
@@ -556,15 +581,23 @@ export async function createMap({ layout, marks, pick, toast }) {
     bounds();
     if (change && lastPaint) {
       dirty = true;
+      clearHover();
+      showScale();
       document.body.classList.add("moving");
       if (!previewFrame) previewFrame = requestAnimationFrame(preview);
       clearTimeout(settle);
       settle = setTimeout(() => {
         document.body.classList.remove("moving");
+        clearTimeout(timer);
+        timer = null;
+        load();
         redraw();
       }, 125);
-      clearTimeout(timer);
-      timer = setTimeout(load, 110);
+      if (!timer)
+        timer = setTimeout(() => {
+          timer = null;
+          load();
+        }, 105);
     } else {
       dirty = true;
       if (!frame) frame = requestAnimationFrame(() => render());
@@ -674,10 +707,13 @@ export async function createMap({ layout, marks, pick, toast }) {
     }
   }
   function resize() {
+    clearHover();
+    stopWheel();
     lastPaint = null;
     w = innerWidth;
     h = innerHeight;
     dpr = Math.min(2, devicePixelRatio || 1);
+    pixelRatio = dpr;
     for (let c of [base, el, labels]) {
       c.width = w * dpr;
       c.height = h * dpr;
@@ -690,23 +726,67 @@ export async function createMap({ layout, marks, pick, toast }) {
     ay = h / 2 + (w < 761 ? -8 : 6);
     redraw();
     clearTimeout(timer);
-    timer = setTimeout(load, 110);
+    timer = setTimeout(() => {
+      timer = null;
+      load();
+    }, 110);
   }
   function constrain() {
     x = Math.min(1, Math.max(0, x));
     y = Math.min(1, Math.max(0, y));
     redraw(true);
   }
+  // Zoom in log space. Preserve the world point under the input on every frame.
+  let wheelFrame = 0,
+    targetLog,
+    pivotX,
+    pivotY,
+    lastTick;
+  function stopWheel() {
+    cancelAnimationFrame(wheelFrame);
+    wheelFrame = 0;
+  }
+  function wheelStep(now) {
+    const delta = targetLog - Math.log(z);
+    const k = 1 - Math.exp(-Math.min(64, Math.max(1, now - lastTick)) / 65);
+    lastTick = now;
+    const done = reduced.matches || Math.abs(delta) < 0.001;
+    zoom(Math.exp(done ? delta : delta * k), pivotX, pivotY);
+    wheelFrame = done ? 0 : requestAnimationFrame(wheelStep);
+  }
+  function wheel(e) {
+    e.preventDefault();
+    if (pointers.size) return;
+    animation++;
+    clearHover();
+    pivotX = e.clientX;
+    pivotY = e.clientY;
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? h : 1;
+    const delta = -e.deltaY * unit * 0.0022;
+    targetLog = Math.max(
+      0,
+      Math.min(Math.log(180), (wheelFrame ? targetLog : Math.log(z)) + delta),
+    );
+    if (!wheelFrame) {
+      lastTick = performance.now() - 12;
+      wheelFrame = requestAnimationFrame(wheelStep);
+    }
+  }
   function zoom(f, X = ax, Y = ay) {
     animation++;
-    let old = z;
+    const old = z;
     z = Math.max(1, Math.min(180, z * f));
     x += ((X - ax) / w0) * (1 / old - 1 / z);
     y += ((Y - ay) / h0) * (1 / old - 1 / z);
-    if (z === 1) x = y = 0.5;
+    if (z <= 1.000001) {
+      z = 1;
+      x = y = 0.5;
+    }
     constrain();
   }
   function fly(a, home = false) {
+    stopWheel();
+    clearHover();
     if (home) selected = null;
     if (a && !a.key) {
       const same =
@@ -733,7 +813,7 @@ export async function createMap({ layout, marks, pick, toast }) {
       Y = a ? a.y : 0.5;
     function next(t) {
       if (id !== animation) return;
-      const k = matchMedia("(prefers-reduced-motion: reduce)").matches
+      const k = reduced.matches
         ? 1
         : 1 - Math.pow(1 - Math.min(1, (t - start) / 460), 3);
       x = xx + (X - xx) * k;
@@ -799,7 +879,18 @@ export async function createMap({ layout, marks, pick, toast }) {
           }
         }
     }
-    return result || region;
+    const target = result || region;
+    if (result && !result.key && lastPaint) {
+      reticle.style.left =
+        ((lastPaint.ox + result.x * lastPaint.W) * rect.width) / w +
+        rect.left +
+        "px";
+      reticle.style.top =
+        ((lastPaint.oy + result.y * lastPaint.H) * rect.height) / h +
+        rect.top +
+        "px";
+    }
+    return target;
   }
   let pointers = new Map(),
     moved = false,
@@ -809,19 +900,22 @@ export async function createMap({ layout, marks, pick, toast }) {
     return Math.hypot(a.x - b.x, a.y - b.y);
   };
   stage.onpointerdown = (e) => {
+    stopWheel();
+    clearHover();
     stage.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, e);
     moved = pointers.size > 1;
     animation++;
-    tip.hidden = true;
   };
   stage.onpointermove = (e) => {
     const old = pointers.get(e.pointerId);
     if (!old) {
-      if (e.timeStamp - last < 60) return;
+      if (document.body.classList.contains("moving")) return;
+      if (e.timeStamp - last < 12) return;
       last = e.timeStamp;
       const m = nearest(e.x, e.y);
       tip.hidden = !m;
+      reticle.hidden = !m || !!m.key;
       const seq = ++ticket;
       if (m) {
         tip.textContent = m.name
@@ -835,7 +929,8 @@ export async function createMap({ layout, marks, pick, toast }) {
             }
           }, 240);
         tip.style.left = Math.max(6, Math.min(w - 330, e.x + 14)) + "px";
-        tip.style.top = Math.min(h - 90, e.y + 16) + "px";
+        tip.style.top =
+          Math.max(6, Math.min(h - tip.offsetHeight - 8, e.y + 16)) + "px";
       }
       return;
     }
@@ -871,17 +966,10 @@ export async function createMap({ layout, marks, pick, toast }) {
     if (!moved) choose(e.x, e.y);
   };
   stage.onpointercancel = (e) => pointers.delete(e.pointerId);
-  stage.onpointerleave = () => (tip.hidden = true);
-  stage.addEventListener(
-    "wheel",
-    (e) => {
-      e.preventDefault();
-      tip.hidden = true;
-      zoom(Math.exp(-e.deltaY * 0.0022), e.x, e.y);
-    },
-    { passive: false },
-  );
+  stage.onpointerleave = clearHover;
+  stage.addEventListener("wheel", wheel, { passive: false });
   el.onkeydown = (e) => {
+    stopWheel();
     if (e.key.startsWith("Arrow")) {
       e.preventDefault();
       x += (((e.key === "ArrowRight") - (e.key === "ArrowLeft")) * 0.12) / z;
@@ -891,8 +979,14 @@ export async function createMap({ layout, marks, pick, toast }) {
     if (e.key === "Enter") choose(ax, ay);
     if (e.key === "+" || e.key === "-") zoom(e.key === "+" ? 2 : 0.5);
   };
-  $("#plus").onclick = () => zoom(2);
-  $("#minus").onclick = () => zoom(0.5);
+  $("#plus").onclick = () => {
+    stopWheel();
+    zoom(2);
+  };
+  $("#minus").onclick = () => {
+    stopWheel();
+    zoom(0.5);
+  };
   $("#reset").onclick = () => fly(null);
   window.addEventListener("resize", resize);
   resize();
@@ -927,17 +1021,33 @@ export async function createMap({ layout, marks, pick, toast }) {
     onRegion: (fn) => (visit = fn),
     hover: (fn) => (hover = fn),
     scope: (v) => {
+      clearHover();
       scope = v;
       redraw();
     },
     quality: (v) => {
+      clearHover();
       full = v;
       $("#dense").ariaPressed = String(v);
       $("#mist").ariaPressed = String(!v);
       redraw();
     },
     fly,
+    // Limit only the animated framebuffer. Positions, hit radii, labels and
+    // the static density canvas stay at the same CSS coordinates.
+    resolution: (level) => {
+      if (!gpu) return;
+      const ratio =
+        level === 0 ? dpr : level === 1 ? Math.min(1, dpr * 0.7) : 0.55;
+      if (ratio === pixelRatio) return;
+      pixelRatio = ratio;
+      el.width = Math.round(w * ratio);
+      el.height = Math.round(h * ratio);
+      el.dataset.resolution = String(ratio);
+      if (!level) redraw();
+    },
     update: (t, m, playing = false) => {
+      if (t - 2000 !== year && !tip.hidden) clearHover();
       year = t - 2000;
       mode = m;
       if (playing && lastPaint) {

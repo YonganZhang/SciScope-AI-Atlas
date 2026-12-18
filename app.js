@@ -147,8 +147,14 @@ async function start() {
     if (displayed !== completed) {
       displayed = completed;
       annual(completed);
+      if (completed < 2023) {
+        $("#birthYear").textContent = completed + 1 + " 年";
+        $("#birthCount").textContent = num(layout.years[k + 1]) + " 篇陆续点亮";
+      }
     }
     $("#time").value = year;
+    if (playing)
+      $("#cohort i").style.transform = "scaleX(" + (year - completed) + ")";
     spark.firstChild.setAttribute("transform", "translate(" + pos + " 0)");
     tracks.forEach((v, i) => {
       dots[i].setAttribute("cx", pos);
@@ -164,6 +170,7 @@ async function start() {
     cancelAnimationFrame(timer);
     timer = null;
     document.body.classList.remove("playing");
+    map.resolution(0);
     $("#play").innerHTML = icon("play");
     $("#play").ariaLabel = "播放";
     sync();
@@ -174,9 +181,23 @@ async function start() {
     const from = year >= 2023 ? 2000 : year;
     year = from;
     draw(true);
-    let start;
+    let start,
+      sampleStart,
+      frames = 0,
+      qualityStep = 0;
     function tick(now) {
       start ??= now;
+      // Exclude shader warmup, then bound the time cost of sustained frame loss.
+      if (now - start > 260 && qualityStep < 2) {
+        sampleStart ??= now;
+        if (now - sampleStart >= 550) {
+          const fps = (frames * 1000) / (now - sampleStart);
+          if (fps < 49) map.resolution(++qualityStep);
+          frames = 0;
+          sampleStart = now;
+        }
+        frames++;
+      }
       year = Math.min(2023, from + ((now - start) * 23) / 12000);
       draw(true);
       if (year >= 2023) pause();

@@ -329,3 +329,129 @@ body.playing :is(.glass, .shortcuts button, #form) {
   :is(.glass, .shortcuts button, #form) {
   backdrop-filter: none;
 }
+
+/* Transient guidance shares the existing chrome, leaving the field unobstructed. */
+.tools #reset {
+  width: 62px;
+  font-size: 12px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+#reticle {
+  position: fixed;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid #38878e;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 8px #77e0ef6b;
+}
+[data-theme="space"] #reticle {
+  border-color: #d6f6ffcf;
+}
+#cohort {
+  display: none;
+  position: fixed;
+  top: 74px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 14px 9px;
+  gap: 9px;
+  white-space: nowrap;
+  align-items: center;
+  font-size: 13px;
+  pointer-events: none;
+  color: var(--ink);
+  background: #fffffff2;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.playing:not(.focused) #cohort {
+  display: flex;
+}
+#cohort i {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  transform-origin: left;
+  background: linear-gradient(90deg, #2ba6a9, #e7a954);
+}
+#birthYear {
+  color: #92580c;
+  font-weight: 650;
+}
+[data-theme="space"] #cohort {
+  background: #0b1426d9;
+}
+[data-theme="space"] #birthYear {
+  color: #ffd898;
+}
+[data-theme="space"] #key,
+[data-theme="space"] #mode {
+  color: var(--muted);
+  text-shadow: none;
+}
+[data-theme="space"] #cohort i {
+  background: linear-gradient(90deg, #6fded6, #ffd898);
+}
+.playing .shortcuts {
+  visibility: hidden;
+}
+.playing:not(.focused) #base {
+  opacity: 0.7;
+}
+@media (min-width: 1080px) {
+  .playing .meta:not(:hover):not(:focus-within),
+  .playing .tools:not(:hover):not(:focus-within) {
+    opacity: 0.52;
+  }
+}
+@media (max-width: 1079px) {
+  .tools #reset {
+    width: 48px;
+    font-size: 11px;
+    order: 2;
+  }
+  .tools button {
+    width: 48px;
+  }
+}
+@media (max-width: 760px) {
+  #cohort {
+    top: 109px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #reticle {
+    animation: acquire 0.2s ease-out;
+  }
+  #base,
+  .meta,
+  .tools {
+    transition: opacity 0.22s;
+  }
+  #graph .central {
+    animation: acquire 0.24s ease-out;
+  }
+}
+@keyframes acquire {
+  from {
+    opacity: 0.2;
+    transform: translate(-50%, -50%) scale(1.09);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+.playing .play small {
+  display: block;
+  font-size: 10px;
+  line-height: 1.25;
+  white-space: nowrap;
+  text-align: center;
+}

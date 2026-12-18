@@ -1,4 +1,4 @@
-import { night, chart, nebula, beacon } from "./sky.js";
+import { night, chart, nebula, beacon, smooth } from "./sky.js";
 import { $, esc, num, close } from "./ui.js";
 export async function fieldMap(layout, file, colors) {
   const [sky, zones] = await Promise.all(
@@ -47,6 +47,10 @@ export async function fieldMap(layout, file, colors) {
     };
   });
   const byKey = Object.fromEntries(regions.map((r) => [r.key, r]));
+  const order = { fields: 0, subfields: 1, topics: 2 };
+  const priority = [...regions].sort(
+    (a, b) => order[a.type] - order[b.type] || b.count - a.count,
+  );
   function paint(
     c,
     l,
@@ -76,26 +80,55 @@ export async function fieldMap(layout, file, colors) {
     c.lineWidth = 0.8;
     c.stroke();
     c.restore();
-    if (!global && (z >= 1.6 || full)) return;
+    if (!global && (z >= 1.9 || full)) return;
+    const weights = global
+      ? [
+          1 - smooth((z - 2.6) / 1.1),
+          smooth((z - 1.65) / 0.7) * (1 - smooth((z - 8) / 3)),
+          smooth((z - 5.1) / 1.8),
+        ]
+      : [1 - smooth((z - 1.25) / 0.65), 0, 0];
+    const rail = w >= 1080 && !document.body.classList.contains("collapsed");
+    const margin = rail ? 273 : 8;
+    const obstacles = Array.from(
+      document.querySelectorAll(
+        ".tools,.caption,#region:not([hidden]),footer,#collapse",
+      ),
+    )
+      .filter((e) => e.offsetWidth)
+      .map((e) => e.getBoundingClientRect());
+    const occupied = (x, y, width, height) =>
+      obstacles.some(
+        (b) =>
+          x + width > b.left - 6 &&
+          x < b.right + 6 &&
+          y + height > b.top - 6 &&
+          y < b.bottom + 6,
+      );
+    l.save();
     const boxes = [];
-    for (const a of regions) {
+    for (const a of priority) {
       const { key, type, x, y, field, name, count } = a,
         X = ox + x * W,
         Y = oy + y * H;
       if (X < 0 || Y < 0 || X > w || Y > h) continue;
-      const level = type === "fields" ? 0 : type === "subfields" ? 1 : 2;
-      if (!global && level) continue;
+      const level = order[type],
+        alpha = weights[level];
       if (
-        level > 0 &&
+        alpha < 0.07 ||
+        X < margin ||
+        Y < (w < 761 ? 152 : 107) ||
+        occupied(X - 5, Y - 5, 10, 10)
+      )
+        continue;
+      if (
         boxes.some(
-          ([a, b, c]) => X > a - 3 && X < a + c + 3 && Y > b - 3 && Y < b + 24,
+          ([x, y, width]) =>
+            X > x - 6 && X < x + width + 6 && Y > y - 6 && Y < y + 27,
         )
       )
         continue;
-      if ((level === 0 && z > 3.4) || (level === 1 && z > 10)) continue;
-      const show =
-        level === 0 || (level === 1 && z >= 2) || (level === 2 && z >= 6);
-      if (!show) continue;
+      l.globalAlpha = alpha;
       const radius =
         level === 0
           ? 4 + Math.sqrt(count / 56000000) * 6
@@ -106,19 +139,18 @@ export async function fieldMap(layout, file, colors) {
                 0.72 + Math.sqrt(count / 4000000) * 2 + Math.min(2, z * 0.15),
               );
       const color = colors[field];
-      if (dark) beacon(l, X, Y, radius, color, true);
+      if (dark) beacon(l, X, Y, radius, color, level === 0);
       else {
         l.beginPath();
         l.arc(X, Y, radius, 0, Math.PI * 2);
-        l.fillStyle = color + (show ? "ed" : level === 1 ? "9f" : "72");
+        l.fillStyle = color + "ed";
         l.fill();
-        if (show) {
-          l.lineWidth = 1.35;
-          l.strokeStyle = "white";
-          l.stroke();
-        }
+        l.lineWidth = 1.35;
+        l.strokeStyle = "white";
+        l.stroke();
       }
-      if (global || !level) hit.push({ X, Y, r: radius, obj: a });
+      if (alpha < 0.25) continue;
+      hit.push({ X, Y, r: radius, obj: a });
 
       const size = level ? 12 : count > 15000000 ? 17 : 14;
       l.font = "600 " + size + "px system-ui,sans-serif";
@@ -127,14 +159,20 @@ export async function fieldMap(layout, file, colors) {
         tx = X - width / 2,
         ty = Y - radius - 25;
       if (
-        (w >= 1080 &&
-          !document.body.classList.contains("collapsed") &&
-          tx < 273) ||
-        ty < 67 ||
-        (w < 761 && ty < 193 && tx < 125) ||
-        ty > h - 95 ||
-        tx < 0 ||
-        tx + width > w ||
+        tx < margin ||
+        tx + width > w - 8 ||
+        ty < (w < 761 ? 149 : 106) ||
+        ty > h - 28 ||
+        occupied(tx, ty, width, 21) ||
+        hit.some(
+          (n) =>
+            !n.box &&
+            n.obj !== a &&
+            n.X > tx - 5 &&
+            n.X < tx + width + 5 &&
+            n.Y > ty - 5 &&
+            n.Y < ty + 26,
+        ) ||
         boxes.some(
           ([x, y, b]) => Math.abs(y - ty) < 27 && tx < x + b && x < tx + width,
         )
@@ -150,6 +188,7 @@ export async function fieldMap(layout, file, colors) {
       l.fillText(t, X, ty + 17);
       hit.push({ X, Y, r: radius, obj: a, box: [tx, ty, width, 21] });
     }
+    l.restore();
   }
   return { sky, zones, byKey, regions, paint };
 }

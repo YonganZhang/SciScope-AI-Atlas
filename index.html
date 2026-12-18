@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>SciScope-AI Atlas · 论文星图</title>
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="referrer" content="no-referrer" />
+    <link rel="icon" href="mark.svg" />
+    <link rel="stylesheet" href="atlas.css" />
+    <link rel="stylesheet" href="workspace.css" />
+    <link rel="stylesheet" href="galaxy.css" />
+    <script src="mode.js"></script>
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <main id="stage" aria-label="论文空间地图">
+      <div id="surface">
+        <canvas id="base"></canvas
+        ><canvas
+          id="cloud"
+          tabindex="0"
+          aria-label="拖动地图，滚轮或双指缩放，方向键平移。按回车查看中心附近论文"
+        ></canvas>
+        <canvas id="labels"></canvas>
+      </div>
+      <div id="hint" hidden></div>
+    </main>
+    <header>
+      <button class="brand" id="home" aria-label="返回全景">
+        <img src="mark.svg" alt="" />SciScope-AI <b>Atlas</b
+        ><span>OpenAlex</span>
+      </button>
+      <div class="spot">
+        <form id="form">
+          <i data-i="search"></i
+          ><input
+            autocomplete="off"
+            id="query"
+            placeholder="搜索标题、DOI、作者或期刊 · 本库与 OpenAlex"
+            aria-label="搜索论文"
+            maxlength="180"
+          /><button id="go" aria-label="全网搜索"><kbd>↵</kbd></button>
+        </form>
+        <div class="glass" id="results" hidden></div>
+      </div>
+      <nav>
+        <button id="quick">体检概览</button
+        ><button id="example">探索示例论文 ↗</button>
+        <button id="about" data-i="info" aria-label="关于星图"></button>
+      </nav>
+    </header>
+    <section class="shortcuts" aria-label="快速探索">
+      <button id="baseline" data-i="pulse">起跑线反转</button>
+      <button id="pair" data-i="split">高引泡沫<span>与长青理论</span></button>
+
+      <button id="xray" data-i="scan">零共享<span>语境 X 光</span></button>
+      <button id="mine" data-i="pulse">体检<span>我的</span>论文</button>
+    </section>
+    <div id="graph" aria-label="局部知识星云"></div>
+    <button id="collapse" class="glass" aria-label="星域导航" data-i="layers">
+      星域探索
+    </button>
+    <section class="meta glass" aria-label="星域探索">
+      <div class="railTitle">
+        <strong>星域探索</strong
+        ><button id="fold" aria-label="收起导航">‹</button>
+      </div>
+      <div class="scopes">
+        <button id="universe">全网 2.5 亿+ 文献星图</button
+        ><button id="deep">504 万深度校准核心</button>
+      </div>
+      <div class="quality">
+        <button id="mist" aria-pressed="true">极简星云</button
+        ><button id="dense">全量星海</button
+        ><button id="focusGraph">焦点图谱</button>
+      </div>
+      <button id="layers" class="glass" data-i="layers">
+        学科领域 <i data-i="down"></i>
+      </button>
+
+      <div id="menu" class="glass" hidden></div>
+      <div id="key"></div>
+      <div id="legend">
+        <span>物理与工程</span><span>生命与医学</span><span>社会与人文</span
+        ><span>数学与计算</span><span>环境与能源</span>
+      </div>
+      <div class="treeTitle">26 学科 · 252 子领域 · 4,516 主题</div>
+      <input
+        id="filter"
+        placeholder="查找学科、英文主题…"
+        aria-label="过滤星域"
+      />
+      <div id="regions"></div>
+      <button id="countries" data-i="globe">中美本土偏好</button>
+    </section>
+    <div class="glass" id="region" hidden>
+      <strong id="zoneTitle"></strong><small id="zoneCount"></small
+      ><button id="latest">全网最新</button
+      ><button id="popular">高引论文</button><button id="exitZone">×</button>
+    </div>
+    <section class="tools glass">
+      <button id="plus" data-i="plus" aria-label="放大"></button>
+      <button id="minus" data-i="minus" aria-label="缩小"></button>
+      <button id="reset" data-i="focus" aria-label="全景"></button>
+    </section>
+    <div class="caption">
+      <small id="era"></small><strong id="total"></strong>
+      <div class="local">
+        <b id="count">5,040,554</b> 篇论文 <span id="mode"></span>
+      </div>
+    </div>
+    <section class="rail glass" aria-label="当前论文与治理偏好">
+      <div class="rail-body">
+        <div class="rail-heading">
+          <strong>论文体检</strong>
+          <div id="status"></div>
+        </div>
+        <button id="featured"></button>
+        <div id="diagnostics"></div>
+        <div class="miniLab">
+          <button id="policy">治理三难 <i data-i="next"></i></button>
+          <svg
+            id="triangle"
+            role="img"
+            aria-label="治理三轴偏好"
+            viewBox="0 0 250 130"
+          ></svg>
+          <div id="weights"></div>
+          <div id="choice" aria-live="polite"></div>
+        </div>
+      </div>
+      <div class="rail-actions">
+        <button id="match">孪生对比</button
+        ><button class="primary" id="export">导出体检卡</button>
+      </div>
+    </section>
+    <footer class="glass">
+      <div class="play">
+        <button id="play" data-i="play" aria-label="播放"></button>
+        <div><strong id="year">2023</strong><small>截至该年</small></div>
+      </div>
+      <div class="timeline">
+        <svg
+          id="spark"
+          viewBox="0 0 460 44"
+          preserveAspectRatio="none"
+          aria-label="篇均参考文献和标准化实质占比趋势"
+        ></svg
+        ><input
+          aria-label="截至年份"
+          id="time"
+          type="range"
+          min="2000"
+          max="2023"
+          value="2023"
+        />
+        <div class="ticks">
+          <span>2000</span><span>2005</span><span>2010</span><span>2015</span
+          ><span>2020</span><span>2023</span>
+        </div>
+      </div>
+      <button id="history">
+        <span>篇均参考 <b id="refs"></b></span
+        ><span>实质占比 <b id="share"></b></span><i data-i="next"></i>
+      </button>
+      <div class="switch" role="group" aria-label="切换视图">
+        <button id="atlas" aria-pressed="true">论文星图</button>
+        <button id="lab" aria-pressed="false">治理实验室</button>
+        <button id="bench" aria-pressed="false">开放基准</button>
+      </div>
+    </footer>
+    <aside id="drawer" class="glass" hidden aria-label="详情">
+      <div class="head">
+        <h2></h2>
+        <button data-i="close" aria-label="关闭" id="close"></button>
+      </div>
+      <article></article>
+    </aside>
+    <div id="toast" role="status" hidden></div>
+    <noscript>需要启用 JavaScript 浏览交互星图。</noscript>
+  </body>
+</html>

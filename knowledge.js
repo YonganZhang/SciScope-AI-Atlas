@@ -1,3 +1,5 @@
+import { relations, orbitGraph } from "./teams.js";
+import { zh } from "./locale.js";
 import { saved, share, sync } from "./session.js";
 import { $, esc, num, pct, panel, toast } from "./ui.js";
 export const title = (p) =>
@@ -32,6 +34,38 @@ function link(url, label) {
   return "";
 }
 function verdict(p) {
+  if (!zh) {
+    if (p.live)
+      return (
+        (p.giant ? "OpenAlex snapshot" : "Public metadata") +
+        " · " +
+        num(p.refs) +
+        " references and " +
+        num(p.cites) +
+        " citations. No matched three-year trajectory is shown."
+      );
+    const rank = (v) => "top " + Math.max(0.01, 100 * (1 - v)).toFixed(2) + "%";
+    return (
+      (p.rank != null && p.adjust != null
+        ? "Three-year citations placed this work in the " +
+          rank(p.rank) +
+          " of its cohort. After baseline and citation-structure adjustment it ranks in the " +
+          rank(p.adjust) +
+          "."
+        : "A paired ranking is unavailable.") +
+      (p.obs != null ? " Traceable channels: " + pct(p.obs) + "." : "") +
+      (p.sub != null ? " Substantive share: " + pct(p.sub) + "." : "")
+    );
+  }
+  if (p.giant)
+    return (
+      "OpenAlex 快照 · " +
+      num(p.refs) +
+      " 条参考文献，" +
+      num(p.cites) +
+      " 次引用。"
+    );
+
   if (p.live)
     return (
       "实时记录显示 " +
@@ -245,7 +279,11 @@ export function knowledge({ gateway, project, marks, map, layout, card }) {
         esc(title(m)) +
         "</strong>";
       b.title = title(m);
-      b.onclick = () => card(m);
+      b.onclick =
+        m.action ||
+        (() => {
+          if (kind !== "central") card(m);
+        });
       graph.append(b);
       if (kind === "central") return;
       const edge = document.createElementNS(
@@ -264,7 +302,7 @@ export function knowledge({ gateway, project, marks, map, layout, card }) {
     };
     graph.innerHTML =
       '<svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>';
-    pivot(p, 50, 44, "central", 0, "当前论文");
+    pivot(p, 50, 44, "central", 0, p.edge || "当前论文");
     groups.forEach((rows, i) =>
       rows.forEach((q, j) => {
         const x =
@@ -276,6 +314,7 @@ export function knowledge({ gateway, project, marks, map, layout, card }) {
         pivot(q, x, y, ["past", "future", "peer"][i], j, q.edge);
       }),
     );
+    orbitGraph(graph);
   }
   function enrich(p, update) {
     const token = ++serial,
@@ -284,8 +323,17 @@ export function knowledge({ gateway, project, marks, map, layout, card }) {
     root.dataset.work = p.w;
     $("#copyLink").onclick = share;
     const groups = [[], [], []];
+    const views = relations({
+      root,
+      p,
+      groups,
+      request,
+      project,
+      card,
+      paint: renderGraph,
+    });
     const repaint = () => {
-      if (alive()) renderGraph(p, groups);
+      if (alive()) views.repaint();
     };
     const graph = () => {
       document.body.classList.add("focused");
@@ -302,8 +350,9 @@ export function knowledge({ gateway, project, marks, map, layout, card }) {
     $("#network").textContent = "返回星图";
     $("#verdict").textContent = verdict(p);
     async function hydrate() {
-      const d = await detail(p.w, p.doi);
+      const d = p.giant || (await detail(p.w, p.doi));
       if (!alive()) return;
+      views.set(d);
       const source = d?.primary_location?.source;
       if (d) {
         if (p.live) {
@@ -337,8 +386,12 @@ export function knowledge({ gateway, project, marks, map, layout, card }) {
             esc(a.author?.display_name || "署名未提供") +
             "<small>" +
             esc(
-              (a.institutions || []).map((a) => a.display_name).join(" / ") ||
-                "机构未提供",
+              [
+                ...new Set([
+                  ...(a.raw_affiliation_strings || []).slice(0, 1),
+                  ...(a.institutions || []).map((i) => i.display_name),
+                ]),
+              ].join(" / ") || "机构未提供",
             ) +
             "</small></div>",
         )
@@ -350,7 +403,11 @@ export function knowledge({ gateway, project, marks, map, layout, card }) {
         esc(title(p)) +
         "</h3><small>" +
         esc(
-          [p.year, p.journal, pub || "出版商未提供"]
+          [
+            p.year,
+            p.journal?.replace(/^(.+)\/\1$/, "$1"),
+            pub || "出版商未提供",
+          ]
             .filter(Boolean)
             .join(" · "),
         ) +
@@ -442,17 +499,27 @@ export function knowledge({ gateway, project, marks, map, layout, card }) {
             ),
         ),
       ].filter((w) => w !== p.w);
-      const [pool, citing, same] = await Promise.all([
-        ids.length ? list("openalex:" + ids.join("|")).catch(() => []) : [],
-        !down.length && d ? list("cites:" + p.w).catch(() => []) : [],
-        !sample && topic?.id
-          ? list("primary_topic.id:" + topic.id.split("/").pop()).catch(
-              () => [],
-            )
-          : [],
-      ]);
+      const cached =
+        p.giant?.alias === "ResNet" ? map.lights.data.resnet : null;
+      const [pool, citing, same] = cached
+        ? [
+            [...cached.up, ...cached.peers].map(project),
+            cached.down.map(project),
+            [],
+          ]
+        : await Promise.all([
+            ids.length ? list("openalex:" + ids.join("|")).catch(() => []) : [],
+            !down.length && d ? list("cites:" + p.w).catch(() => []) : [],
+            !sample && topic?.id
+              ? list("primary_topic.id:" + topic.id.split("/").pop()).catch(
+                  () => [],
+                )
+              : [],
+          ]);
       if (!alive()) return;
-      const all = await match([...pool, ...citing, ...same, ...local]);
+      const all = cached
+        ? [...pool, ...citing]
+        : await match([...pool, ...citing, ...same, ...local]);
       if (!alive()) return;
       const find = (w) => all.find((q) => q.w === w);
       const tag = (rows, key) =>

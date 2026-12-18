@@ -1,6 +1,12 @@
+import { t, tr } from "./locale.js";
 import { $, panel, close, esc, pct, num, line, table, toast } from "./ui.js";
 import { knowledge, title } from "./knowledge.js";
-const source = (p) => (p.live ? "Live OpenAlex Estimate" : "Corpus Verified");
+const source = (p) =>
+  p.giant
+    ? t("OpenAlex snapshot", "OpenAlex 快照")
+    : p.live
+      ? "Live OpenAlex Estimate"
+      : "Corpus Verified";
 export const badge = (p) =>
   '<span lang="en" class="origin' +
   (p.live ? " live" : "") +
@@ -40,7 +46,7 @@ export function exportPng(p) {
   const draw = (text, x, y, font, c = "#203244", width = 575) => {
     g.fillStyle = c;
     g.font = font + 'px "Noto Sans CJK SC",sans-serif';
-    g.fillText(text, x, y, width);
+    g.fillText(tr(text), x, y, width);
   };
   draw("SciScope-AI Atlas", 65, 88, "bold 24");
   g.font = 'bold 16px "Noto Sans CJK SC",sans-serif';
@@ -178,10 +184,64 @@ export function search({ layout, marks, ref, map, setYear, onPaper }) {
     $("#ca").onclick = () => card(a);
     $("#cb").onclick = () => card(b);
   }
+  const classics = map.lights.rows.map(({ p }) => ({
+    ...project(p.giant),
+    ...p,
+  }));
+  function instant(q) {
+    const v = q
+      .trim()
+      .toLowerCase()
+      .replace(/^https?:\/\/doi.org\//, "");
+    return classics.filter(
+      (p) =>
+        p.giant.alias.toLowerCase() === v ||
+        p.doi?.toLowerCase() === v ||
+        p.title.toLowerCase() === v ||
+        p.w.toLowerCase() === v ||
+        (p.giant.alias === "CRISPR" && v === "crispr-cas9"),
+    );
+  }
+  $("#giants").onclick = () => {
+    panel(
+      t("Supergiants", "里程碑"),
+      "<p>OpenAlex · " +
+        map.lights.data.asof +
+        "</p>" +
+        classics
+          .map(
+            (p, i) =>
+              '<button class="feedItem" data-tour="' +
+              i +
+              '"><small>' +
+              esc(p.giant.alias) +
+              " · " +
+              p.year +
+              " · " +
+              num(p.cites) +
+              " " +
+              t("citations", "次引用") +
+              "</small><strong>" +
+              esc(p.title) +
+              "</strong></button>",
+          )
+          .join(""),
+    );
+    document
+      .querySelectorAll("[data-tour]")
+      .forEach((b) => (b.onclick = () => card(classics[+b.dataset.tour])));
+  };
   const api = knowledge({ gateway, project, marks, map, layout, card });
   let selection = 0;
   function card(p) {
     selection++;
+    // Pivots from live results may resolve to a frozen landmark. Preserve
+    // verified corpus records if this was a local diagnostic selection.
+    const landmark = (p.giant || p.live) && classics.find((v) => v.w === p.w);
+    if (landmark) {
+      p = landmark;
+      if (document.body.dataset.scope !== "global") $("#universe").click();
+    }
     if (p.remoteOnly || p.star) {
       pick(p);
       return;
@@ -210,7 +270,11 @@ export function search({ layout, marks, ref, map, setYear, onPaper }) {
       "论文体检",
       badge(p) +
         '<small class="kind">' +
-        (p.live ? "全球开放文献实时评估" : "SciScope-AI 深度校准实测") +
+        (p.giant
+          ? esc(p.giant.alias) + " · " + map.lights.data.asof
+          : p.live
+            ? "全球开放文献实时评估"
+            : "SciScope-AI 深度校准实测") +
         '</small><div id="identity"><h3>' +
         esc(title(p)) +
         '</h3><small>正在获取论文详情…</small></div><p id="verdict"></p><div class="actions"><button id="network" class="primary">展开知识星云</button><button id="png">导出 PNG</button><button id="twin">孪生对照</button></div><h3>语义同辈空间</h3><div id="semantic"></div><div id="near">正在匹配同辈…</div><h3>诊断依据</h3>' +
@@ -330,6 +394,12 @@ export function search({ layout, marks, ref, map, setYear, onPaper }) {
     clearTimeout(timer);
     const ticket = ++epoch;
     controller?.abort();
+    if (!author && instant(q).length)
+      return result(
+        instant(q),
+        t("Supergiants · OpenAlex snapshot", "里程碑 · OpenAlex 快照"),
+        true,
+      );
     if (q.length < 2) {
       result([], "请输入至少两个字符，按回车联网查找。");
       return;
@@ -424,6 +494,7 @@ export function search({ layout, marks, ref, map, setYear, onPaper }) {
     controller?.abort();
     epoch++;
     clearTimeout(timer);
+    if (instant(input.value).length) return lookup();
     timer = setTimeout(() => lookup(), 170);
   };
   input.onfocus = () => {
@@ -437,6 +508,8 @@ export function search({ layout, marks, ref, map, setYear, onPaper }) {
   };
   $("#form").onsubmit = (e) => {
     e.preventDefault();
+    const found = instant(input.value);
+    if (found.length) return card(found[0]);
     lookup(true);
   };
   $("#mine").onclick = () => {
@@ -468,6 +541,7 @@ export function search({ layout, marks, ref, map, setYear, onPaper }) {
     twin,
     feed: api.feed,
     async openWork(w) {
+      if (instant(w).length) return card(instant(w)[0]);
       const token = ++selection;
       try {
         const p = await api.byWork(w);

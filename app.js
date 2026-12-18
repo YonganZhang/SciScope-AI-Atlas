@@ -1,3 +1,4 @@
+import { localize, t, zh, fieldNames } from "./locale.js";
 import { sync, restore } from "./session.js";
 import { navigation } from "./galaxy.js";
 import { $, close, panel, toast, icon, num, pct, line } from "./ui.js";
@@ -6,11 +7,18 @@ import { search } from "./search.js";
 import { buildDesk } from "./workspace.js";
 import { labs } from "./lab.js";
 async function start() {
+  localize();
+  $("#cloud").ariaLabel = t(
+    "Drag to orbit, Shift-drag to pan, scroll or pinch to zoom. Arrow keys pan. Enter inspects the center.",
+    "拖动旋转，按住 Shift 拖动平移，滚轮或双指缩放，方向键平移，回车查看中心附近论文。",
+  );
+  $("#giants").textContent = t("Supergiants", "里程碑");
   const [layout, marks, lab, ref] = await Promise.all(
     ["layout", "landmarks", "lab", "reference"].map((k) =>
       fetch("data/" + k + ".json").then((r) => r.json()),
     ),
   );
+  if (!zh) layout.labels = fieldNames;
   let actions,
     mode = 0,
     year = 2023,
@@ -45,11 +53,31 @@ async function start() {
     .map((k, i) => '<button data-layer="' + i + '">' + k + "</button>")
     .join("");
   const small = matchMedia("(max-width:760px)");
-  const original = $("#query").placeholder;
+  const original = t(
+    "Search papers, authors, DOI or ResNet",
+    $("#query").placeholder,
+  );
   const placeholder = () =>
     ($("#query").placeholder = small.matches
-      ? "搜索标题、DOI、作者或期刊"
+      ? t("Search title, DOI or author", "搜索标题、DOI、作者或期刊")
       : original);
+  if (!zh) {
+    const names = {
+      baseline: ["Reversal", "Rank reversal"],
+      pair: ["Classics", "Bubbles vs. classics"],
+      xray: ["X-ray", "Context X-ray"],
+      mine: ["Check", "Check my paper"],
+    };
+    const adjust = () => {
+      for (const [key, labels] of Object.entries(names)) {
+        const btn = $("#" + key);
+        btn.textContent = labels[small.matches ? 0 : 1];
+        btn.title = labels[1];
+      }
+    };
+    small.addEventListener("change", adjust);
+    adjust();
+  }
   small.addEventListener("change", placeholder);
   placeholder();
   const wide = matchMedia("(min-width:1080px)");
@@ -141,14 +169,14 @@ async function start() {
   const dots = spark.querySelectorAll("circle");
   function draw(playing = false) {
     const completed = Math.floor(year),
-      t = year - 2000,
+      elapsed = year - 2000,
       k = completed - 2000,
-      pos = t * 20;
+      pos = elapsed * 20;
     if (displayed !== completed) {
       displayed = completed;
       annual(completed);
       if (completed < 2023) {
-        $("#birthYear").textContent = completed + 1 + " 年";
+        $("#birthYear").textContent = completed + 1 + t("", " 年");
         $("#birthCount").textContent = num(layout.years[k + 1]) + " 篇陆续点亮";
       }
     }
@@ -246,7 +274,12 @@ async function start() {
   $("#about").onclick = () =>
     panel(
       "关于这张星图",
-      "<h3>SciScope-AI Atlas</h3><p>用滚轮或双指缩放，拖动平移。选择论文查看引用结构，双指标时间线可进入年度实验。全网底图按 OpenAlex 各主题的作品数量生成，分类可能重叠。点星域打开导航，放大后可查主题或本库地标。历史时间轴与诊断图层仅适用于核心。体检卡保留当前选择，窗外表示选中的论文尚未发表。右栏上游使用学科参考长度近似百分位，耐力为第 6–10 年已识别独立施引占全部已识别独立施引比例，仅在成熟队列展示。</p>" +
+      "<h3>SciScope-AI Atlas</h3><p>" +
+        t(
+          "Drag to orbit. Right-drag or Shift-drag to pan. Scroll or pinch to zoom. Height encodes publication year, with an extra lift for landmarks based on citations. ",
+          "拖动旋转，右键或按住 Shift 拖动平移，滚轮或双指缩放。高度表示发表年份，里程碑按被引数额外抬升。",
+        ) +
+        "选择论文查看引用结构，双指标时间线可进入年度实验。全网底图按 OpenAlex 各主题的作品数量生成，分类可能重叠。点星域打开导航，放大后可查主题或本库地标。历史时间轴与诊断图层仅适用于核心。体检卡保留当前选择，窗外表示选中的论文尚未发表。右栏上游使用学科参考长度近似百分位，耐力为第 6–10 年已识别独立施引占全部已识别独立施引比例，仅在成熟队列展示。</p>" +
         line("本库论文", "5,040,554") +
         line("已知学科 / 未分类论文", "26 / 3,130") +
         line("已建 DOI / 本地题名", "5,012,100 / 21,192") +

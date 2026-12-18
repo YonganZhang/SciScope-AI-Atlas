@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="space">
+<html lang="en" data-theme="space">
   <head>
     <meta charset="utf-8" />
-    <title>SciScope-AI Atlas · 全球全学科科学星云</title>
+    <title>SciScope-AI Atlas · Universe of research</title>
     <meta
       name="viewport"
       content="width=device-width,initial-scale=1,viewport-fit=cover"
@@ -14,21 +14,19 @@
     <link rel="stylesheet" href="workspace.css" />
     <link rel="stylesheet" href="galaxy.css" />
     <link rel="stylesheet" href="night.css" />
+    <link rel="stylesheet" href="cosmos.css" />
     <script src="mode.js"></script>
     <script type="module" src="app.js"></script>
   </head>
   <body>
     <main id="stage" aria-label="论文空间地图">
       <div id="surface">
-        <canvas id="base"></canvas
-        ><canvas
-          id="cloud"
-          tabindex="0"
-          aria-label="拖动地图，滚轮或双指缩放，方向键平移。按回车查看中心附近论文"
-        ></canvas>
+        <canvas id="sky"></canvas><canvas id="base"></canvas
+        ><canvas id="cloud" tabindex="0" aria-label="论文空间地图"></canvas>
         <canvas id="labels"></canvas>
       </div>
       <div id="reticle" hidden aria-hidden="true"></div>
+      <div id="beacons"></div>
       <div id="hint" hidden></div>
     </main>
     <header>
@@ -44,11 +42,28 @@
             placeholder="搜索全球学术文献：标题、DOI、学者或研究前沿"
             aria-label="搜索论文"
             maxlength="180"
-          /><button id="go" aria-label="全网搜索"><kbd>↵</kbd></button>
+          /><button id="go" aria-label="全网搜索">
+            <kbd
+              ><svg
+                viewBox="0 0 16 16"
+                width="13"
+                height="13"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                aria-hidden="true"
+              >
+                <path d="M14 3v7H3m4-4-4 4 4 4" /></svg
+            ></kbd>
+          </button>
         </form>
         <div class="glass" id="results" hidden></div>
       </div>
       <nav>
+        <div class="languages">
+          <button data-lang="en">English</button
+          ><button data-lang="zh" data-original>中文</button>
+        </div>
         <button id="theme" aria-label="切换到纸白">
           <svg
             viewBox="0 0 24 24"
@@ -72,7 +87,8 @@
       </nav>
     </header>
     <section class="shortcuts" aria-label="快速探索">
-      <button id="baseline" data-i="pulse">起跑线反转</button>
+      <button id="giants">Supergiants</button
+      ><button id="baseline" data-i="pulse">起跑线反转</button>
       <button id="pair" data-i="split">高引泡沫<span>与长青理论</span></button>
 
       <button id="xray" data-i="scan">零共享<span>语境 X 光</span></button>
@@ -125,6 +141,9 @@
       <i></i>
     </div>
     <section class="tools glass">
+      <div class="dims">
+        <button id="orbit">3D</button><button id="flat">2D</button>
+      </div>
       <button id="reset" aria-label="返回一倍全景" title="返回一倍全景">
         1.00×
       </button>

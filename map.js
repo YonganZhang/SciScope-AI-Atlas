@@ -1,3 +1,10 @@
+import {
+  optics,
+  rotation,
+  bindProjection,
+  environment,
+  giants,
+} from "./cosmos.js";
 import { fieldMap } from "./galaxy.js";
 import { night, themeSwitch, beacon, smooth } from "./sky.js";
 const groups = [
@@ -23,7 +30,7 @@ layout(location=1) in vec2 yf;
 layout(location=2) in vec4 metrics;
 layout(location=3) in vec2 extra;
 layout(location=4) in uint paper;
-uniform vec4 camera;
+${rotation}
 uniform vec4 options;
 uniform vec3 palette[27];
 uniform float opacity;
@@ -35,8 +42,8 @@ out vec2 light;
 void main(){
   float phase=float((paper*2654435761u)>>16u)/65536.;
   float age=options.x+1.-yf.x-phase*.55;
-  gl_Position=vec4(xy*camera.xy+camera.zw,0.,1.);
-  if(age<=0.){gl_Position.x=3.;gl_PointSize=1.;return;}
+  gl_Position=project(xy,yf.x); if(gl_Position.w<.045){gl_Position=vec4(3.,0.,0.,1.);return;}
+  if(age<=0.){gl_Position.x=3.*gl_Position.w;gl_PointSize=1.;return;}
   int m=int(options.y);
   float v=m==5?extra.x:(m==0?0.:metrics[m-1]);
   vec3 c=palette[int(yf.y)];
@@ -98,8 +105,7 @@ function renderer(canvas) {
     throw Error(gl.getProgramInfoLog(prog));
   gl.useProgram(prog);
   const loc = (k) => gl.getUniformLocation(prog, k);
-  const cam = loc("camera"),
-    opt = loc("options");
+  const opt = loc("options");
   const paletteLoc = loc("palette[0]"),
     alpha = loc("opacity"),
     dark = loc("dark"),
@@ -140,7 +146,7 @@ function renderer(canvas) {
 
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.uniform4fv(cam, camera);
+      bindProjection(gl, prog, camera);
       gl.uniform4fv(opt, options);
       for (const { tile: t, weight } of tiles) {
         gl.uniform1f(alpha, weight);
@@ -176,19 +182,28 @@ export async function createMap({ layout, marks, pick, toast }) {
   palette();
   const gpu = renderer(el),
     ctx = gpu ? null : el.getContext("2d");
-  const stage = $("#stage");
+  const stage = $("#stage"),
+    camera = optics(el),
+    sky = environment($("#sky")),
+    orbit = camera.state;
+  if (!sky) {
+    orbit.enabled = false;
+    $("#orbit").disabled = true;
+  }
   el.dataset.renderer = gpu ? "webgl2" : "canvas";
   const file = async (path, binary = false) => {
     const r = await fetch("data/" + path);
     if (!r.ok) throw Error(path);
     return binary ? r.arrayBuffer() : r.json();
   };
-  const [tiles, network, fields, source] = await Promise.all([
+  const [tiles, network, fields, source, frozen] = await Promise.all([
     file("tiles.json"),
     file("links.json"),
     fieldMap(layout, file, colors),
     file("stars.json"),
+    fetch("landmarks/supergiants.json").then((r) => r.json()),
   ]);
+  const lights = giants(frozen, fields, pick);
   let stream = [],
     scope = "global",
     full = false,
@@ -268,6 +283,7 @@ export async function createMap({ layout, marks, pick, toast }) {
     H = h0 * z;
     ox = ax - W * x;
     oy = ay - H * y;
+    camera.set({ x, y, W, H, ax, ay, w, h, z });
   }
   function prepare(c) {
     const p = c.getContext("2d");
@@ -275,8 +291,7 @@ export async function createMap({ layout, marks, pick, toast }) {
     p.clearRect(0, 0, w, h);
     return p;
   }
-  const surface = $("#surface"),
-    scale = $("#reset"),
+  const scale = $("#reset"),
     reticle = $("#reticle");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   function clearHover() {
@@ -291,8 +306,7 @@ export async function createMap({ layout, marks, pick, toast }) {
     }
   }
   let lastPaint = null,
-    settle,
-    previewFrame = 0;
+    settle;
   function render(timeOnly = false) {
     frame = 0;
     // A queued tile fade must not swallow a camera, selection or theme change.
@@ -300,7 +314,7 @@ export async function createMap({ layout, marks, pick, toast }) {
     dirty = false;
     bounds();
     lastPaint = { ox, oy, W, H };
-    surface.style.transform = "none";
+
     const lod = Math.log2(z);
     const dot =
       (w < 761 ? 0.81 : 1.08) *
@@ -330,7 +344,7 @@ export async function createMap({ layout, marks, pick, toast }) {
     const glow = () =>
       gpu.draw(
         highlights ? [...visible, { tile: highlights, weight: 1 }] : visible,
-        [(W * 2) / w, (-H * 2) / h, (ox * 2) / w - 1, 1 - (oy * 2) / h],
+        camera.uniforms(),
         [year, mode, pixelRatio * dot, lod],
         !raw,
       );
@@ -344,8 +358,11 @@ export async function createMap({ layout, marks, pick, toast }) {
           const a = age(year, b[j + 8], ids[j / 4]);
           if (a <= 0) continue;
           ctx.globalAlpha = weight * smooth(a / 0.45) * 0.68;
-          const X = ox + (W * u[j / 2 + 2]) / 65535,
-            Y = oy + (H * u[j / 2 + 3]) / 65535;
+          const [X, Y] = camera.point(
+            u[j / 2 + 2] / 65535,
+            u[j / 2 + 3] / 65535,
+            b[j + 8] + 2000,
+          );
           if (X < 0 || X > w || Y < 0 || Y > h) continue;
           const m = b[j + 9 + mode];
           ctx.fillStyle = !mode
@@ -379,6 +396,8 @@ export async function createMap({ layout, marks, pick, toast }) {
     const p = prepare(base),
       l = prepare(labels);
     fields.paint(p, l, {
+      camera,
+      sky,
       ox,
       oy,
       W,
@@ -392,6 +411,7 @@ export async function createMap({ layout, marks, pick, toast }) {
       hit,
       selected,
     });
+    lights.update({ camera, w, h, z, scope, hit });
     const gap =
       (w < 761 ? 30 : 34) - 11 * smooth(lod / 2) - 7 * smooth((lod - 2) / 2);
     const threads = new Map();
@@ -483,11 +503,10 @@ export async function createMap({ layout, marks, pick, toast }) {
         const global = scope === "global",
           x = global ? m.sx : m.x,
           y = global ? m.sy : m.y;
-        const X = ox + x * W,
-          Y = oy + y * H;
+        const [X, Y] = camera.point(x, y, m.year);
         if (X < 0 || Y < 0 || X > w || Y > h) continue;
         point(
-          global ? { ...m, x, y } : m,
+          global ? (m.globalPoint ??= { ...m, x, y }) : m,
           X,
           Y,
           4.4 + smooth(lod / 2),
@@ -496,14 +515,16 @@ export async function createMap({ layout, marks, pick, toast }) {
       }
       if (scope === "global" && dark) {
         // Dim satellites are actual titled works and use their own hit radii.
-        const density = Math.min(1, 0.36 + lod * 0.26);
+        const density = Math.max(0.085, Math.min(1, 0.36 + lod * 0.26));
+        const moving = document.body.classList.contains("moving");
         for (const m of stars) {
           if (!m.title) continue;
-          const X = ox + m.sx * W,
-            Y = oy + m.sy * H;
+          const [X, Y] = camera.point(m.sx, m.sy, m.year);
           if (X < 0 || Y < 0 || X > w || Y > h) continue;
           const k = (Math.imul(m.id, 2654435761) >>> 16) / 65536;
           const r = (0.38 + 1.24 * k ** 4) * (1 + 0.37 * smooth(lod / 3));
+          // Cull only subpixel, non-interactive dust during fast motion.
+          if (moving && r < 0.75 && k < 0.68) continue;
           p.globalAlpha = density * (0.4 + k * 0.58);
           p.fillStyle = colors[m.field];
           p.beginPath();
@@ -511,7 +532,7 @@ export async function createMap({ layout, marks, pick, toast }) {
           p.fill();
           if (r >= 1)
             hit.push({
-              obj: { ...m, x: m.sx, y: m.sy },
+              obj: (m.globalPoint ??= { ...m, x: m.sx, y: m.sy }),
               X,
               Y,
               r,
@@ -521,7 +542,8 @@ export async function createMap({ layout, marks, pick, toast }) {
         p.globalAlpha = 1;
       }
     }
-    for (const m of stream) point(m, ox + m.x * W, oy + m.y * H, 7, "#bd721b");
+    for (const m of stream)
+      point(m, ...camera.point(m.x, m.y, m.year), 7, "#bd721b");
     if (luminous.length) {
       const b = new Uint8Array(luminous.length * 16),
         v = new DataView(b.buffer);
@@ -538,8 +560,12 @@ export async function createMap({ layout, marks, pick, toast }) {
     }
     if (gpu) glow();
     if (showSelection) {
-      const X = ox + selected.x * W,
-        Y = oy + selected.y * H;
+      const [X, Y] = camera.point(
+        selected.x,
+        selected.y,
+        selected.year,
+        selected.boost,
+      );
       l.strokeStyle = "#bd771a";
       l.lineWidth = 2;
       l.beginPath();
@@ -552,31 +578,6 @@ export async function createMap({ layout, marks, pick, toast }) {
       hit.push({ obj: selected, X, Y, r: 4 });
     }
   }
-  function preview() {
-    previewFrame = 0;
-    if (!lastPaint) return;
-    if (
-      Math.abs(Math.log(W / lastPaint.W)) > 0.48 ||
-      Math.abs(ox - (lastPaint.ox * W) / lastPaint.W) > w * 0.55 ||
-      Math.abs(oy - (lastPaint.oy * H) / lastPaint.H) > h * 0.55
-    ) {
-      if (frame) cancelAnimationFrame(frame);
-      render();
-      return;
-    }
-    const sx = W / lastPaint.W,
-      sy = H / lastPaint.H;
-    surface.style.transform =
-      "translate3d(" +
-      (ox - lastPaint.ox * sx) +
-      "px," +
-      (oy - lastPaint.oy * sy) +
-      "px,0) scale(" +
-      sx +
-      "," +
-      sy +
-      ")";
-  }
   function redraw(change = false) {
     bounds();
     if (change && lastPaint) {
@@ -584,7 +585,7 @@ export async function createMap({ layout, marks, pick, toast }) {
       clearHover();
       showScale();
       document.body.classList.add("moving");
-      if (!previewFrame) previewFrame = requestAnimationFrame(preview);
+      if (!frame) frame = requestAnimationFrame(() => render());
       clearTimeout(settle);
       settle = setTimeout(() => {
         document.body.classList.remove("moving");
@@ -635,15 +636,16 @@ export async function createMap({ layout, marks, pick, toast }) {
         Math.max(0, Math.floor(Math.log2(z * 1.17))),
       ),
       n = 2 ** level;
+    const [left, top, right, bottom] = camera.visible();
     const names = [];
     for (
-      let j = Math.max(0, Math.floor((-oy / H) * n));
-      j < Math.min(n, Math.ceil(((h - oy) / H) * n));
+      let j = Math.max(0, Math.floor(top * n));
+      j < Math.min(n, Math.ceil(bottom * n));
       j++
     )
       for (
-        let i = Math.max(0, Math.floor((-ox / W) * n));
-        i < Math.min(n, Math.ceil(((w - ox) / W) * n));
+        let i = Math.max(0, Math.floor(left * n));
+        i < Math.min(n, Math.ceil(right * n));
         i++
       ) {
         let name = level + "-" + (i + n * j) + ".bin";
@@ -757,6 +759,7 @@ export async function createMap({ layout, marks, pick, toast }) {
   function wheel(e) {
     e.preventDefault();
     if (pointers.size) return;
+    stopCoast();
     animation++;
     clearHover();
     pivotX = e.clientX;
@@ -764,7 +767,7 @@ export async function createMap({ layout, marks, pick, toast }) {
     const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? h : 1;
     const delta = -e.deltaY * unit * 0.0022;
     targetLog = Math.max(
-      0,
+      Math.log(0.4),
       Math.min(Math.log(180), (wheelFrame ? targetLog : Math.log(z)) + delta),
     );
     if (!wheelFrame) {
@@ -774,26 +777,29 @@ export async function createMap({ layout, marks, pick, toast }) {
   }
   function zoom(f, X = ax, Y = ay) {
     animation++;
-    const old = z;
-    z = Math.max(1, Math.min(180, z * f));
-    x += ((X - ax) / w0) * (1 / old - 1 / z);
-    y += ((Y - ay) / h0) * (1 / old - 1 / z);
-    if (z <= 1.000001) {
-      z = 1;
-      x = y = 0.5;
-    }
+    const [u, v] = camera.plane(X, Y);
+    z = Math.max(0.4, Math.min(180, z * f));
+    bounds();
+    const [a, b] = camera.plane(X, Y);
+    x += u - a;
+    y += v - b;
     constrain();
   }
   function fly(a, home = false) {
+    stopCoast();
     stopWheel();
     clearHover();
-    if (home) selected = null;
+    if (home) {
+      selected = null;
+      orbit.yaw = -0.095;
+      orbit.pitch = 0.47;
+    }
     if (a && !a.key) {
       const same =
         selected &&
         ((a.w === selected.w && a.w) || (a.id === selected.id && a.id != null));
       selected = a;
-      if (same) {
+      if (same && !a.giant) {
         redraw();
         return;
       }
@@ -818,7 +824,7 @@ export async function createMap({ layout, marks, pick, toast }) {
         : 1 - Math.pow(1 - Math.min(1, (t - start) / 460), 3);
       x = xx + (X - xx) * k;
       y = yy + (Y - yy) * k;
-      z = zz + (target - zz) * k;
+      z = Math.exp(Math.log(zz) + (Math.log(target) - Math.log(zz)) * k);
       redraw(true);
       if (k < 1) requestAnimationFrame(next);
     }
@@ -857,7 +863,8 @@ export async function createMap({ layout, marks, pick, toast }) {
           if (weight < 0.08 || age(year, b[j + 8], ids[j / 4]) < 0.04) continue;
           const x = u[j / 2 + 2] / 65535,
             y = u[j / 2 + 3] / 65535;
-          const d = (ox + W * x - X) ** 2 + (oy + H * y - Y) ** 2;
+          const [screenX, screenY] = camera.point(x, y, b[j + 8] + 2000);
+          const d = (screenX - X) ** 2 + (screenY - Y) ** 2;
           const r =
             ((gpu
               ? 1.2 +
@@ -881,14 +888,14 @@ export async function createMap({ layout, marks, pick, toast }) {
     }
     const target = result || region;
     if (result && !result.key && lastPaint) {
-      reticle.style.left =
-        ((lastPaint.ox + result.x * lastPaint.W) * rect.width) / w +
-        rect.left +
-        "px";
-      reticle.style.top =
-        ((lastPaint.oy + result.y * lastPaint.H) * rect.height) / h +
-        rect.top +
-        "px";
+      const [u, v] = camera.point(
+        result.x,
+        result.y,
+        result.year,
+        result.boost,
+      );
+      reticle.style.left = (u * rect.width) / w + rect.left + "px";
+      reticle.style.top = (v * rect.height) / h + rect.top + "px";
     }
     return target;
   }
@@ -899,7 +906,44 @@ export async function createMap({ layout, marks, pick, toast }) {
     const [a, b] = [...pointers.values()];
     return Math.hypot(a.x - b.x, a.y - b.y);
   };
+  let vx = 0,
+    vy = 0,
+    coast = 0,
+    interacted = false;
+  function stopCoast() {
+    cancelAnimationFrame(coast);
+    vx = vy = 0;
+    interacted = true;
+  }
+  function rotate(dx, dy) {
+    orbit.yaw += dx;
+    orbit.pitch = Math.max(-1.3, Math.min(1.3, orbit.pitch + dy));
+    redraw(true);
+  }
+  function spin() {
+    vx *= 0.84;
+    vy *= 0.84;
+    if (Math.abs(vx) + Math.abs(vy) < 0.0004) return;
+    rotate(vx, vy);
+    coast = requestAnimationFrame(spin);
+  }
+  function dimension(on) {
+    stopCoast();
+    stopWheel();
+    animation++;
+    orbit.enabled = on;
+    document.body.dataset.dim = on ? "3" : "2";
+    $("#orbit").ariaPressed = String(on);
+    $("#flat").ariaPressed = String(!on);
+    clearHover();
+    redraw();
+    load();
+  }
+  $("#orbit").onclick = () => dimension(true);
+  $("#flat").onclick = () => dimension(false);
+  stage.oncontextmenu = (e) => e.preventDefault();
   stage.onpointerdown = (e) => {
+    stopCoast();
     stopWheel();
     clearHover();
     stage.setPointerCapture(e.pointerId);
@@ -941,10 +985,25 @@ export async function createMap({ layout, marks, pick, toast }) {
     if (!moved && Math.hypot(dx, dy) < 4) return;
     moved = true;
     pointers.set(e.pointerId, e);
-    if (multi && dist) zoom(distance() / dist, e.x, e.y);
-    else {
-      x -= dx / W;
-      y -= dy / H;
+    if (multi && dist) {
+      const [a, b] = [...pointers.values()];
+      vx = vy = 0;
+      zoom(distance() / dist, (a.x + b.x) / 2, (a.y + b.y) / 2);
+    } else if (
+      orbit.enabled &&
+      !e.shiftKey &&
+      !(e.buttons & 2) &&
+      e.button !== 2
+    ) {
+      vx = dx * 0.005;
+      vy = dy * 0.004;
+      rotate(vx, vy);
+    } else {
+      vx = vy = 0;
+      const [u, v] = camera.plane(old.x, old.y),
+        [a, b] = camera.plane(e.x, e.y);
+      x += u - a;
+      y += v - b;
       constrain();
     }
   };
@@ -963,7 +1022,9 @@ export async function createMap({ layout, marks, pick, toast }) {
   }
   stage.onpointerup = (e) => {
     pointers.delete(e.pointerId);
-    if (!moved) choose(e.x, e.y);
+    if (!moved && e.button === 0 && !pointers.size) choose(e.x, e.y);
+    else if (moved && !pointers.size && !reduced.matches && orbit.enabled)
+      spin();
   };
   stage.onpointercancel = (e) => pointers.delete(e.pointerId);
   stage.onpointerleave = clearHover;
@@ -990,10 +1051,28 @@ export async function createMap({ layout, marks, pick, toast }) {
   $("#reset").onclick = () => fly(null);
   window.addEventListener("resize", resize);
   resize();
+  document.body.dataset.dim = orbit.enabled ? "3" : "2";
+  $("#orbit").ariaPressed = String(orbit.enabled);
+  $("#flat").ariaPressed = String(!orbit.enabled);
+  document.addEventListener("pointerdown", stopCoast, true);
+  document.addEventListener("keydown", stopCoast, true);
+  if (!reduced.matches && orbit.enabled) {
+    const idle = setInterval(() => {
+      if (interacted || !orbit.enabled) {
+        clearInterval(idle);
+        return;
+      }
+      if (!document.hidden && !document.body.matches(".focused,.playing")) {
+        orbit.yaw += 0.00018;
+        redraw();
+      }
+    }, 320);
+  }
   await load();
   ready = true;
   return {
     featured,
+    lights,
     profile,
     catalog,
     fields,

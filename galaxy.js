@@ -1,3 +1,4 @@
+import { subName } from "./locale.js";
 import { night, chart, nebula, beacon, smooth } from "./sky.js";
 import { $, esc, num, close } from "./ui.js";
 export async function fieldMap(layout, file, colors) {
@@ -40,7 +41,7 @@ export async function fieldMap(layout, file, colors) {
       y,
       r,
       field,
-      name: type === "fields" ? layout.labels[field] : title,
+      name: type === "fields" ? layout.labels[field] : subName(title),
       count,
       parent,
       sub,
@@ -54,23 +55,29 @@ export async function fieldMap(layout, file, colors) {
   function paint(
     c,
     l,
-    { ox, oy, W, H, w, h, z, scope, full, year, hit, selected },
+    { camera, sky, ox, oy, W, H, w, h, z, scope, full, year, hit, selected },
   ) {
     const g = grids[scope],
       { grid, lines } = g;
     const dark = night();
-    chart(c, { w, h, ox, oy, W, H, z });
+    const bitmap = dark ? (g.glow ??= nebula(g.data)) : grid;
+    if (sky)
+      sky({ camera, w, h, z }, bitmap, (full ? 0.38 : 1) * Math.min(1, 5 / z));
+    else chart(c, { w, h, ox, oy, W, H, z });
     const global = scope === "global";
     c.save();
     c.globalAlpha = (full ? 0.38 : 1) * Math.min(1, 5 / z);
     if (dark) c.globalCompositeOperation = "screen";
-    c.drawImage(dark ? (g.glow ??= nebula(g.data)) : grid, ox, oy, W, H);
+    if (!sky) c.drawImage(bitmap, ox, oy, W, H);
     c.beginPath();
     for (const path of lines) {
       let start = true;
       for (const [x, y] of path) {
-        const X = ox + (x * W) / 640,
-          Y = oy + (y * H) / 384;
+        const [X, Y] = camera.point(x / 640, y / 384);
+        if (X < -1000 || X > w + 1000 || Y < -1000 || Y > h + 1000) {
+          start = true;
+          continue;
+        }
         if (start) c.moveTo(X, Y);
         else c.lineTo(X, Y);
         start = false;
@@ -109,8 +116,7 @@ export async function fieldMap(layout, file, colors) {
     const boxes = [];
     for (const a of priority) {
       const { key, type, x, y, field, name, count } = a,
-        X = ox + x * W,
-        Y = oy + y * H;
+        [X, Y] = camera.point(x, y);
       if (X < 0 || Y < 0 || X > w || Y > h) continue;
       const level = order[type],
         alpha = weights[level];

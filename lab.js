@@ -1,3 +1,4 @@
+import { t } from "./locale.js";
 import { $, panel, esc, pct, num, line, table } from "./ui.js";
 const names = {
   full16D: "结构预测",
@@ -309,7 +310,10 @@ export function labs(lab, getYear, preferences) {
           (d) => d.axis === $("#axis").value && d.field === $("#domain").value,
         );
         $("#detail").innerHTML =
-          "<p>全库篇均参考文献增加 67.6%。按施引参考长度分箱标准化后，实质占比从 2017 年的 36.7% 降至 2023 年的 30.9%。早期历史截断与未知角色限制跨年解释。</p>" +
+          t(
+            "<p>The average reference list grew by 67.6%. After standardizing for reference list length, the substantive share fell from 36.7% in 2017 to 30.9% in 2023. Incomplete early records and unknown roles limit comparisons across years.</p>",
+            "<p>全库篇均参考文献增加 67.6%。按施引参考长度分箱标准化后，实质占比从 2017 年的 36.7% 降至 2023 年的 30.9%。早期历史截断与未知角色限制跨年解释。</p>",
+          ) +
           table(
             ["年份", "篇均参考", "实质占比", "非独立"],
             a.map((d) => [

@@ -32,6 +32,8 @@ export function sync() {
   if (!ready) return;
   const url = new URL(location.href);
   const query = new URLSearchParams();
+  query.set("lang", document.documentElement.lang === "en" ? "en" : "zh");
+  query.set("dim", document.body.dataset.dim || "3");
   const id = $("#identity")?.dataset.work;
   if (id && !$("#drawer").hidden) {
     query.set("work", id);
@@ -70,7 +72,7 @@ export async function restore(actions) {
   ready = true;
   const observer = new MutationObserver(sync);
   for (const [element, attrs] of [
-    [document.body, ["class", "data-scope"]],
+    [document.body, ["class", "data-scope", "data-dim"]],
     [$("#drawer"), ["hidden"]],
     [$("#dense"), ["aria-pressed"]],
   ])

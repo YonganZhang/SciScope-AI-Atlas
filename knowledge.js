@@ -1,3 +1,4 @@
+import { paperLinks } from "./scholar.js";
 import { relations, orbitGraph } from "./teams.js";
 import { zh } from "./locale.js";
 import { saved, share, sync } from "./session.js";
@@ -166,7 +167,8 @@ export function knowledge({ gateway, project, marks, map, layout, card }) {
       return { ...data, x: m.x, y: m.y };
     }
     if (m.w) return m;
-    if (window.fullAtlas) return request("api/paper?id=" + m.id);
+    if (window.fullAtlas)
+      return { ...(await request("api/paper?id=" + m.id)), x: m.x, y: m.y };
     lookup ??= fetch("data/works.bin")
       .then((r) => r.arrayBuffer())
       .then((b) => new Uint32Array(b));
@@ -217,7 +219,13 @@ export function knowledge({ gateway, project, marks, map, layout, card }) {
           : "subfield.id";
     const token = ++serial;
     panel(
-      sort.startsWith("cited") ? "全网高引论文" : "全网最新论文",
+      zone.inView
+        ? zh
+          ? "全网最新与高引"
+          : "Latest & most cited"
+        : sort.startsWith("cited")
+          ? "全网高引论文"
+          : "全网最新论文",
       "<h3>" +
         esc(zone.name) +
         '</h3><div id="stream"></div><button id="more"></button>',
@@ -230,14 +238,35 @@ export function knowledge({ gateway, project, marks, map, layout, card }) {
       more.textContent = "正在读取 OpenAlex…";
       try {
         const rows = await match(
-          await list(
-            "primary_topic." + field + ":" + zone.key,
-            sort,
-            page,
-            true,
-          ),
+          zone.inView
+            ? [
+                ...new Map(
+                  (
+                    await Promise.all(
+                      ["cited_by_count:desc", "publication_date:desc"].map(
+                        (order) =>
+                          list(
+                            "primary_topic.id:" + zone.key,
+                            order,
+                            page,
+                            true,
+                          ).catch(() => []),
+                      ),
+                    )
+                  )
+                    .flat()
+                    .map((q) => [q.w, q]),
+                ).values(),
+              ]
+            : await list(
+                "primary_topic." + field + ":" + zone.key,
+                sort,
+                page,
+                true,
+              ),
         );
         if (serial !== token || !box.isConnected) return;
+        if (zone.inView && !rows.length) throw Error("unavailable");
         map.stream(rows, zone, page);
         for (const p of rows) {
           const b = document.createElement("button");
@@ -428,6 +457,10 @@ export function knowledge({ gateway, project, marks, map, layout, card }) {
           : "<small>" +
             (d ? "OpenAlex 未提供摘要" : "未能补全书目信息，保留现有记录") +
             "</small>");
+      root.insertAdjacentHTML(
+        "beforeend",
+        paperLinks(p, d?.open_access?.oa_url || d?.primary_location?.pdf_url),
+      );
       if ($("#expand"))
         $("#expand").onclick = (e) =>
           (e.target.textContent = $(".abstract").classList.toggle("all")

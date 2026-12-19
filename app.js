@@ -12,6 +12,7 @@ async function start() {
     "Drag to orbit, Shift-drag to pan, scroll or pinch to zoom. Arrow keys pan. Enter inspects the center.",
     "拖动旋转，按住 Shift 拖动平移，滚轮或双指缩放，方向键平移，回车查看中心附近论文。",
   );
+  if (zh) $("#mine").textContent = "学者星图与导入";
   $("#giants").textContent = t("Supergiants", "里程碑");
   const [layout, marks, lab, ref] = await Promise.all(
     ["layout", "landmarks", "lab", "reference"].map((k) =>
@@ -66,7 +67,7 @@ async function start() {
       baseline: ["Reversal", "Rank reversal"],
       pair: ["Classics", "Bubbles vs. classics"],
       xray: ["X-ray", "Context X-ray"],
-      mine: ["Check", "Check my paper"],
+      mine: ["Import", "Scholar & GS Import"],
     };
     const adjust = () => {
       for (const [key, labels] of Object.entries(names)) {

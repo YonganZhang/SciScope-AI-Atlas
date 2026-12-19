@@ -1,3 +1,4 @@
+import { scholar } from "./scholar.js";
 import { t, tr } from "./locale.js";
 import { $, panel, close, esc, pct, num, line, table, toast } from "./ui.js";
 import { knowledge, title } from "./knowledge.js";
@@ -132,10 +133,12 @@ export function search({ layout, marks, ref, map, setYear, onPaper }) {
     const pos = r == null ? null : ref[i].filter((n) => n <= r).length / 101;
     const a = work.authorships || [],
       year = work.publication_year;
+    const zone = map.fields.byKey[work.primary_topic?.id?.split("/").pop()];
     const [x, y, rad] = layout.centers[i],
       w = work.id.split("/").pop();
     return {
       live: true,
+      topicKey: zone?.key,
       w,
       title: work.title || work.primary_topic?.display_name || "题名尚未提供",
       year,
@@ -512,12 +515,7 @@ export function search({ layout, marks, ref, map, setYear, onPaper }) {
     if (found.length) return card(found[0]);
     lookup(true);
   };
-  $("#mine").onclick = () => {
-    close();
-    input.focus();
-    input.select();
-    result([], "输入标题或 DOI，按回车联网匹配。库外论文将标明实时估算。");
-  };
+  scholar({ map, project, card, gateway, classics });
   $("#baseline").onclick = async () => {
     const { pair } = await fetch("data/guides.json").then((r) => r.json());
     compare(...pair);

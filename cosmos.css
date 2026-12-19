@@ -413,3 +413,178 @@ body:is(.moving, .playing) :is(.glass, .shortcuts button, #form, .languages) {
     display: none;
   }
 }
+body,
+button,
+input,
+select,
+textarea {
+  font-family:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", "Liberation Sans",
+    "Noto Sans CJK SC", Arial, sans-serif !important;
+}
+#menu button {
+  font-size: 11.5px;
+  min-width: 0;
+  padding-inline: 2px;
+  gap: 3px;
+}
+#menu {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#elevation,
+#loadView {
+  position: fixed;
+  right: 24px;
+  top: 105px;
+  padding: 5px;
+  display: grid;
+  gap: 3px;
+  z-index: 2;
+}
+#loadView {
+  top: 265px;
+  padding: 10px;
+  font-size: 12px;
+}
+#elevation button {
+  font-size: 12px;
+  color: var(--fg);
+  padding: 8px 12px;
+  justify-content: flex-start;
+}
+#elevation button:before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: #59baba;
+}
+#elevation button:nth-child(2):before {
+  background: #e29854;
+}
+#elevation button:nth-child(3):before {
+  background: #ce7085;
+}
+#elevation button:nth-child(4):before {
+  background: #967ed4;
+}
+#elevation button[aria-pressed="true"] {
+  background: var(--soft);
+  font-weight: 650;
+}
+body:is(.quick, .focused):is(body) :is(#elevation, #loadView),
+body:has(#drawer:not([hidden])) :is(#elevation, #loadView),
+body[data-dim="2"] #elevation {
+  display: none;
+}
+.sunstar b {
+  position: absolute;
+  width: 2px;
+  left: 7px;
+  bottom: 8px;
+  background: linear-gradient(transparent, #ffdb7b);
+  height: 38px;
+  box-shadow: 0 0 10px #ffa24270;
+  pointer-events: none;
+}
+.sunstar:not(.named) b {
+  height: 16px;
+}
+.sunstar:is(:hover, :focus-visible) span {
+  color: #ffe5aa;
+  background: #181718;
+  border-color: #ceaf70;
+}
+body.moving :is(#labels, #base, #beacons) {
+  visibility: hidden;
+}
+@media (max-width: 760px) {
+  #elevation {
+    top: 155px;
+    right: 10px;
+    grid-template-columns: 1fr 1fr;
+    gap: 0;
+    padding: 2px;
+  }
+  #elevation button {
+    font-size: 10px;
+    padding: 5px 6px;
+  }
+  #loadView {
+    top: 210px;
+    right: 10px;
+    font-size: 11px;
+  }
+  body:not(.collapsed) :is(#elevation, #loadView) {
+    display: none;
+  }
+}
+.bridges,
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 13px 0;
+}
+.bridges a,
+#importer button,
+#importer input,
+#importer textarea,
+.counts div {
+  border-radius: 9px;
+  padding: 9px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  color: var(--fg);
+  font-size: 12px;
+}
+#drawer .bridges a {
+  text-decoration: none;
+}
+#importer :is(input, button, textarea) {
+  display: block;
+  width: 100%;
+  margin-block: 12px;
+}
+#importer textarea {
+  resize: vertical;
+  font-size: 14px;
+}
+#importer button,
+#drawer #projectTeam {
+  color: var(--button-text);
+  background: var(--button);
+  font-weight: 600;
+}
+.counts div {
+  flex: 1;
+  text-align: center;
+  color: var(--muted);
+}
+.counts b {
+  display: block;
+  font-size: 18px;
+  color: var(--fg);
+}
+#scholarReport h3 {
+  font-size: 21px;
+}
+#scholarReport .feedItem {
+  display: block;
+}
+body:has(#drawer:not([hidden]) #scholarReport) .meta,
+body:has(#drawer:not([hidden]) #scholarReport) .shortcuts {
+  display: none;
+}
+@media (max-width: 760px) {
+  body:has(#drawer:not([hidden]) #scholarReport) #drawer {
+    top: 54%;
+    bottom: 5px;
+    height: auto;
+  }
+}
+#scholarReport .feedItem small {
+  display: block;
+  margin-bottom: 4px;
+}

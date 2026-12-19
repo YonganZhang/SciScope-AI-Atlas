@@ -1,4 +1,4 @@
-import { subName } from "./locale.js";
+import { zh, subName } from "./locale.js";
 import { night, chart, nebula, beacon, smooth } from "./sky.js";
 import { $, esc, num, close } from "./ui.js";
 export async function fieldMap(layout, file, colors) {
@@ -52,6 +52,14 @@ export async function fieldMap(layout, file, colors) {
   const priority = [...regions].sort(
     (a, b) => order[a.type] - order[b.type] || b.count - a.count,
   );
+  function background(sky, { camera, w, h, z, scope, full }) {
+    const g = grids[scope];
+    sky(
+      { camera, w, h, z },
+      night() ? (g.glow ??= nebula(g.data)) : g.grid,
+      (full ? 0.38 : 1) * Math.max(0.32, Math.min(1, 5 / z)),
+    );
+  }
   function paint(
     c,
     l,
@@ -61,8 +69,7 @@ export async function fieldMap(layout, file, colors) {
       { grid, lines } = g;
     const dark = night();
     const bitmap = dark ? (g.glow ??= nebula(g.data)) : grid;
-    if (sky)
-      sky({ camera, w, h, z }, bitmap, (full ? 0.38 : 1) * Math.min(1, 5 / z));
+    if (sky) background(sky, { camera, w, h, z, scope, full });
     else chart(c, { w, h, ox, oy, W, H, z });
     const global = scope === "global";
     c.save();
@@ -99,7 +106,7 @@ export async function fieldMap(layout, file, colors) {
     const margin = rail ? 273 : 8;
     const obstacles = Array.from(
       document.querySelectorAll(
-        ".tools,.caption,#region:not([hidden]),footer,#collapse",
+        ".tools,.caption,#region:not([hidden]),footer,#collapse,#elevation,#loadView",
       ),
     )
       .filter((e) => e.offsetWidth)
@@ -115,6 +122,7 @@ export async function fieldMap(layout, file, colors) {
     l.save();
     const boxes = [];
     for (const a of priority) {
+      if (z < 0.85 && boxes.length >= 7) break;
       const { key, type, x, y, field, name, count } = a,
         [X, Y] = camera.point(x, y);
       if (X < 0 || Y < 0 || X > w || Y > h) continue;
@@ -160,6 +168,7 @@ export async function fieldMap(layout, file, colors) {
 
       const size = level ? 12 : count > 15000000 ? 17 : 14;
       l.font = "600 " + size + "px system-ui,sans-serif";
+      if (zh && type === "topics" && z < 10) continue;
       const t = name.length > 32 ? name.slice(0, 31) + "…" : name;
       const width = l.measureText(t).width + 12,
         tx = X - width / 2,
@@ -196,10 +205,15 @@ export async function fieldMap(layout, file, colors) {
     }
     l.restore();
   }
-  return { sky, zones, byKey, regions, paint };
+  return { sky, zones, byKey, regions, paint, background };
 }
 export function navigation(map, layout, actions) {
   const { sky, regions, byKey } = map.fields;
+  $("#loadView").textContent = zh
+    ? "加载视野内全网论文"
+    : "Load live papers in view";
+  $("#loadView").onclick = () =>
+    actions.feed(map.currentZone(), "cited_by_count:desc");
   const body = document.body;
   document.querySelector("#quick").onclick = () => {
     close();

@@ -1,13 +1,13 @@
 import { night } from "./sky.js";
 
 // Right-handed disk coordinates. x and y are normalized corpus positions;
-// an epoch is a dimensionless displacement normal to the scientific plane.
+// height is interpolated from the active terrain in normalized units.
 export function optics(canvas) {
   const params = new URLSearchParams(location.search);
   const state = {
     enabled: params.get("dim") !== "2",
     yaw: -0.095,
-    pitch: 0.47,
+    pitch: 0.69,
   };
   let cy, sy, cp, sp, depth, stretch, ax, ay, x, y, W, H, w, h, z;
   function set(view) {
@@ -26,7 +26,9 @@ export function optics(canvas) {
   function point(u, v, yr = 2012, boost = 0) {
     const a = (u - x) * stretch,
       b = v - y,
-      d = state.enabled ? ((yr ?? 2012) - 2012) * 0.0019 + boost : 0;
+      d = state.enabled
+        ? state.surface.height(u, v) + boost / Math.max(1, z)
+        : 0;
     const r = sy * a + cy * b,
       q = 1 - depth * (sp * r + cp * d);
     if (q < 0.045) return [-1e5, -1e5];
@@ -46,7 +48,8 @@ export function optics(canvas) {
     const corners = [];
     for (const u of [0, w])
       for (const v of [0, h])
-        for (const d of [-0.023, 0.022]) corners.push(plane(u, v, d));
+        for (const d of [-state.surface.params()[2], state.surface.params()[2]])
+          corners.push(plane(u, v, d));
     const a = corners.map((v) => v[0]),
       b = corners.map((v) => v[1]);
     return [
@@ -70,7 +73,7 @@ uniform vec4 lens;
 vec4 project(vec2 xy,float year){
  vec2 p=(xy-disk.xy)*vec2(disk.z,1.);
  vec2 r=vec2(dot(p,vec2(basis.x,-basis.y)),dot(p,basis.yx));
- float d=disk.w==0.?0.:(year-12.)*.0019;
+ float d=disk.w==0.?0.:year*surface.z;
  float q=1.-disk.w*(r.y*basis.w+d*basis.z);
  vec2 uv=lens.xy*q+lens.zw*vec2(r.x,r.y*basis.z-d*basis.w);
  return vec4(uv.x*2.-q,q-uv.y*2.,0.,q);
@@ -161,11 +164,17 @@ export function environment(canvas) {
     throw Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
   const textures = new WeakMap(),
-    loc = (k) => gl.getUniformLocation(program, k);
+    locations = new Map(
+      ["dark", "amount", "zoom"].map((k) => [
+        k,
+        gl.getUniformLocation(program, k),
+      ]),
+    ),
+    loc = (k) => locations.get(k);
   return function draw(view, bitmap, amount) {
     const { w, h, z, camera } = view;
     const ratio = document.body.classList.contains("moving")
-      ? 0.52
+      ? 0.28
       : Math.min(devicePixelRatio, 1.25);
     const width = Math.round(w * ratio),
       height = Math.round(h * ratio);
@@ -215,12 +224,13 @@ export function giants(data, fields, pick) {
     btn.title = d.title;
     btn.setAttribute("aria-label", btn.textContent);
     layer.append(btn);
+    btn.append(document.createElement("b"));
     const p = {
       w: d.id.split("/").pop(),
       x: zone.x,
       y: zone.y,
       year: d.publication_year,
-      boost: 0.038 + (0.045 * Math.log1p(d.cited_by_count)) / 13,
+      boost: 0,
       giant: d,
       title: d.title,
     };
@@ -231,6 +241,10 @@ export function giants(data, fields, pick) {
     layer.hidden = scope !== "global" || !camera.state.enabled;
     if (layer.hidden) return;
     const boxes = hit.filter((o) => o.box).map((o) => o.box);
+    for (const el of document.querySelectorAll("#elevation,#loadView")) {
+      const b = el.getBoundingClientRect();
+      if (b.width) boxes.push([b.x, b.y, b.width, b.height]);
+    }
     for (const { p } of rows) {
       const [x, y] = camera.point(p.x, p.y, p.year, p.boost);
       boxes.push([x - 6, y - 6, 12, 12]);
@@ -283,7 +297,11 @@ export function giants(data, fields, pick) {
         [20, 70],
         [-width - 20, 70],
       ]) {
-        if (count >= (compact ? 3 : Math.min(12, 5 + Math.floor(z)))) break;
+        if (
+          count >=
+          (z < 0.85 ? 0 : compact ? 3 : Math.min(12, 5 + Math.floor(z)))
+        )
+          break;
         const X = x + dx,
           Y = y + dy;
         if (

@@ -1,3 +1,4 @@
+import { authorLinks } from "./scholar.js";
 import { saved } from "./session.js";
 import { $, num, esc } from "./ui.js";
 import { t } from "./locale.js";
@@ -111,7 +112,7 @@ export function relations({ root, p, groups, request, project, card, paint }) {
     $("article").scrollTop = 0;
     const [detail, works] = await Promise.all([
       saved(
-        "entity:" + q.id,
+        "entity-profile:" + q.id,
         () =>
           request(
             url +
@@ -120,7 +121,7 @@ export function relations({ root, p, groups, request, project, card, paint }) {
               q.id +
               "?select=id,display_name,works_count,cited_by_count,summary_stats," +
               (author
-                ? "affiliations,last_known_institutions"
+                ? "orcid,affiliations,last_known_institutions"
                 : "country_code,type,associated_institutions"),
           ),
         (d) => shortID(d?.id) === q.id,
@@ -144,6 +145,13 @@ export function relations({ root, p, groups, request, project, card, paint }) {
       delete profile.dataset.person;
       network();
     };
+    const name = detail?.display_name || q.title;
+    if (author)
+      profile.insertAdjacentHTML("beforeend", authorLinks(name, detail?.orcid));
+    const projectButton = document.createElement("button");
+    projectButton.id = "projectTeam";
+    projectButton.textContent = t("Project on 3D terrain", "投影到三维地形");
+    profile.append(projectButton);
     if (detail) {
       const counts = document.createElement("p");
       counts.textContent =
@@ -204,6 +212,17 @@ export function relations({ root, p, groups, request, project, card, paint }) {
       "<h4>" + t("Representative works", "代表作") + "</h4>",
     );
     const papers = rows.map(project);
+    projectButton.disabled = !papers.length;
+    projectButton.onclick = () =>
+      document.dispatchEvent(
+        new CustomEvent("atlas-project", {
+          detail: {
+            name: name + " · " + t("Top works", "代表作"),
+            papers,
+            owner: projectButton,
+          },
+        }),
+      );
     for (const m of papers) {
       const b = document.createElement("button");
       b.className = "representative";
@@ -214,13 +233,11 @@ export function relations({ root, p, groups, request, project, card, paint }) {
     if (!papers.length)
       profile.append(t("No results available.", "未返回结果。"));
     paint({ ...q, edge: t("Profile", "档案") }, [
-      team
-        .slice(0, 3)
-        .map((a) => ({
-          ...a,
-          edge: t("Shared works", "共同作品") + " · " + a.n,
-          action: () => open(a),
-        })),
+      team.slice(0, 3).map((a) => ({
+        ...a,
+        edge: t("Shared works", "共同作品") + " · " + a.n,
+        action: () => open(a),
+      })),
       papers.slice(0, 3).map((m) => ({ ...m, edge: t("Top work", "代表作") })),
       [],
     ]);

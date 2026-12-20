@@ -1,0 +1,268 @@
+#ask {
+  background: var(--button);
+  color: var(--button-text);
+  font-weight: 600;
+  white-space: nowrap;
+  border-radius: 9px;
+  padding: 7px 10px;
+  font-size: 13px;
+}
+#agent {
+  position: fixed;
+  inset: 81px 18px 22px auto;
+  display: flex;
+  flex-direction: column;
+  width: 396px;
+  z-index: 12;
+  box-shadow: 0 12px 44px #0002;
+  overflow: hidden;
+  line-height: 1.45;
+  font-size: 13px;
+  color: var(--fg);
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  backdrop-filter: blur(22px);
+}
+#agent[hidden] {
+  display: none;
+}
+.agentHead,
+#agentForm,
+#trace div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.agentHead {
+  padding: 16px 17px;
+  border-bottom: 1px solid var(--line);
+  font-size: 16px;
+}
+.agentHead span {
+  font-size: 26px;
+  color: #cf9b48;
+}
+.agentHead small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+}
+#agentClose {
+  margin-left: auto;
+  font-size: 23px;
+  color: var(--muted);
+}
+#dialogue {
+  overflow: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+  padding: 14px 18px;
+  scrollbar-width: thin;
+  overflow-wrap: anywhere;
+}
+#response p {
+  margin: 9px 0;
+}
+.asked {
+  padding: 10px 12px;
+  border-radius: 12px 12px 3px 12px;
+  background: var(--soft);
+  font-weight: 600;
+  margin: 0 0 16px 10%;
+}
+#suggest {
+  display: grid;
+  gap: 6px;
+  margin-top: 16px;
+}
+#agent :is(#suggest button, .exploreGraph, #connector button) {
+  text-align: left;
+  font-size: 12px;
+  justify-content: flex-start;
+  white-space: normal;
+  padding: 9px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  color: var(--fg);
+  background: var(--soft);
+}
+#suggest button:before {
+  content: "↗";
+  margin-right: 7px;
+  color: var(--muted);
+}
+#agentForm {
+  margin: 10px 14px;
+  background: var(--soft);
+  padding: 6px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+}
+#agent input {
+  border: none;
+  color: var(--fg);
+  background: none;
+  width: 100%;
+  min-width: 0;
+  font-size: 14px;
+  padding: 7px;
+}
+#agentForm button {
+  background: var(--button);
+  color: var(--button-text);
+  border-radius: 8px;
+  font-size: 20px;
+  padding: 4px 11px;
+}
+#agent details {
+  font-size: 11px;
+  color: var(--muted);
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+#agent summary {
+  cursor: pointer;
+  line-height: 20px;
+  font-weight: 600;
+}
+#agent #connector {
+  padding: 8px 18px 14px;
+  max-height: 45%;
+  overflow: auto;
+}
+#agent #connector input {
+  background: var(--soft);
+  margin-top: 5px;
+}
+#trace div {
+  margin-top: 5px;
+  justify-content: space-between;
+  gap: 4px;
+}
+#trace code {
+  font-size: 10px;
+  color: var(--fg);
+}
+#agent small.status {
+  font: 500 10px system-ui;
+  color: var(--muted);
+  display: inline-block;
+  margin-left: 6px;
+}
+#agent small.supported {
+  color: #339f86;
+}
+#agent small.uncertain {
+  color: #c38d3b;
+}
+#ports {
+  margin: 14px 0;
+  font-size: 12px;
+}
+#ports strong {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 9px;
+}
+#ports div {
+  display: flex;
+  gap: 6px;
+  margin-top: 3px;
+}
+#ports section {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: var(--soft);
+}
+#ports b {
+  display: block;
+  color: #bc914c;
+}
+body.asking :is(#elevation, #loadView, .tools, .caption) {
+  visibility: hidden;
+}
+body.asking:not(:has(#agent.alongside)) :is(.meta, #collapse),
+body:has(#agent.alongside:not([hidden])) .meta {
+  display: none;
+}
+body.asking #agent.alongside {
+  right: auto;
+  left: 15px;
+  width: min(330px, 28vw);
+  bottom: 108px;
+}
+body.asking:has(#agent:not(.alongside)) footer {
+  left: calc(50% - 190px);
+}
+body.asking #beacons {
+  visibility: hidden;
+}
+@media (max-width: 1410px) {
+  #example {
+    display: none;
+  }
+}
+@media (max-width: 1190px) {
+  #quick {
+    display: none;
+  }
+}
+@media (max-width: 990px) {
+  body.asking footer,
+  body.asking .shortcuts {
+    display: none;
+  }
+  #about {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  #ask {
+    font-size: 10px;
+    padding: 5px 6px;
+  }
+  .brand {
+    font-size: 14px;
+    gap: 2px;
+  }
+  .brand img {
+    width: 20px;
+  }
+  body.asking #agent,
+  body.asking #agent.alongside {
+    inset: auto 8px 7px;
+    width: auto;
+    height: 52dvh;
+    max-height: calc(100dvh - 106px);
+  }
+  body.asking #agent.alongside {
+    height: 32dvh;
+    bottom: auto;
+    top: 102px;
+  }
+  .agentHead {
+    padding: 8px 12px;
+    font-size: 14px;
+  }
+  #agentForm {
+    margin: 5px 10px;
+    padding: 3px;
+  }
+  #agent #connector {
+    padding: 5px 14px;
+  }
+  #dialogue {
+    padding: 10px 12px;
+  }
+  body.asking:has(#agent.alongside) #graph {
+    display: none;
+  }
+}
+@media (max-width: 405px) {
+  .brand img,
+  .brand b {
+    display: none;
+  }
+}

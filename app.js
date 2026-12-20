@@ -1,3 +1,4 @@
+import { startAgent } from "./agent.js";
 import { localize, t, zh, fieldNames } from "./locale.js";
 import { sync, restore } from "./session.js";
 import { navigation } from "./galaxy.js";
@@ -277,8 +278,8 @@ async function start() {
       "关于这张星图",
       "<h3>SciScope-AI Atlas</h3><p>" +
         t(
-          "Drag to orbit. Right-drag or Shift-drag to pan. Scroll or pinch to zoom. Height encodes publication year, with an extra lift for landmarks based on citations. ",
-          "拖动旋转，右键或按住 Shift 拖动平移，滚轮或双指缩放。高度表示发表年份，里程碑按被引数额外抬升。",
+          "Drag to orbit. Right-drag or Shift-drag to pan. Scroll or pinch to zoom. Zoom to compare local relief. Spires show log citations, absolute rank shifts or missed classics according to the selected layer. ",
+          "拖动旋转，右键或按住 Shift 拖动平移，滚轮或双指缩放。放大后局部高差自适应。光柱随图层显示对数被引、排名绝对偏移或理论漏选标识。",
         ) +
         "选择论文查看引用结构，双指标时间线可进入年度实验。全网底图按 OpenAlex 各主题的作品数量生成，分类可能重叠。点星域打开导航，放大后可查主题或本库地标。历史时间轴与诊断图层仅适用于核心。体检卡保留当前选择，窗外表示选中的论文尚未发表。右栏上游使用学科参考长度近似百分位，耐力为第 6–10 年已识别独立施引占全部已识别独立施引比例，仅在成熟队列展示。</p>" +
         line("本库论文", "5,040,554") +
@@ -289,6 +290,22 @@ async function start() {
         "<h3>如何阅读</h3><p>学科、主题、参考规模及引用角色共同决定布局。距离不代表语义相似度。轮廓为完整时期密度，年份控制累计发表论文，诊断使用固定观察窗口。播放时，星点按论文标识在两个年末之间渐显，年内亮起顺序不代表真实发表日期。光晕与星尘用于显示，星团细线连接同学科近处星点；单篇知识图谱单独标注引用与语义关系。概览抽样显示，分母按全库统计。</p><p>排名偏移取年内原始三年引用与滚动结构模型百分位差的绝对值。理论漏选指三年原始引用未入前 10%，后在第 6–10 年独立引用进入前 10% 的理论主题代理。</p><p>语义邻居与双模型语境标注各自来自有限样本。论文定位不能推断个人质量。两条趋势线各按自身范围缩放。点击年度统计查看精确分母。</p><p>Corpus Verified 表示本库命中，模型值单独标识。Live OpenAlex Estimate 表示依据公开元数据实时估算。搜索、点选、星域加载和缺题名悬停会向 OpenAlex 查询元数据。论文详情与邻域缓存在本机，分享链接只保存作品号与视图参数。地标版对有题名的核心论文和预置地标回配实测，其余返回实时估算。</p>",
     );
   draw();
+  startAgent({
+    map,
+    actions,
+    marks,
+    lab,
+    preferences: desk.preferences,
+    prepare(y, core) {
+      pause();
+      close();
+      $("#universe").click();
+      if (core) $("#deep").click();
+      year = y;
+      draw();
+      if (document.body.dataset.dim === "2") $("#orbit").click();
+    },
+  });
   await restore(actions);
   document.body.dataset.ready = "true";
 }

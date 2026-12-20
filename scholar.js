@@ -122,7 +122,7 @@ export function parseWorks(text) {
 }
 
 const cache = new Map();
-async function calibration(work) {
+export async function calibration(work) {
   const id = Number(work.w.slice(1)),
     block = id % 64,
     value = Math.floor(id / 64);
@@ -214,7 +214,13 @@ export function scholar({ map, project, card, gateway, classics }) {
     if (r.unavailable) throw Error("offline");
     return r;
   };
-  async function report(label, papers, warning = "", owner = null) {
+  async function report(
+    label,
+    papers,
+    warning = "",
+    owner = null,
+    signal = null,
+  ) {
     const rows = [
       ...new Map(
         papers
@@ -245,6 +251,22 @@ export function scholar({ map, project, card, gateway, classics }) {
       );
     }
     if (owner && (!owner.isConnected || $("#drawer").hidden)) return;
+    for (const p of rows) {
+      if (p.giant) continue;
+      const zone =
+        map.fields.byKey[p.topicKey] ||
+        map.fields.regions.find(
+          (a) => a.type === "topics" && a.name === p.topic,
+        );
+      if (zone) {
+        p.x = 0.83 * zone.x + 0.17 * p.x;
+        p.y = 0.83 * zone.y + 0.17 * p.y;
+      }
+    }
+    if (signal) {
+      signal.throwIfAborted();
+      return { label, rows, warning };
+    }
     const paired = rows.filter((p) => p.adjust != null && p.rank != null);
     const average = (k) =>
       paired.length
@@ -294,21 +316,9 @@ export function scholar({ map, project, card, gateway, classics }) {
         t("Import more", "重新导入") +
         '</button></div><div id="scholarPapers"></div></div>',
     );
-    for (const p of rows) {
-      if (p.giant) continue;
-      const zone =
-        map.fields.byKey[p.topicKey] ||
-        map.fields.regions.find(
-          (a) => a.type === "topics" && a.name === p.topic,
-        );
-      if (zone) {
-        p.x = 0.83 * zone.x + 0.17 * p.x;
-        p.y = 0.83 * zone.y + 0.17 * p.y;
-      }
-    }
     map.trail(rows);
     $("#scholarPng").onclick = () => download(label, rows);
-    $("#again").onclick = open;
+    $("#again").onclick = () => open();
     for (const p of [...rows].reverse()) {
       const b = document.createElement("button");
       b.className = "feedItem";
@@ -330,33 +340,35 @@ export function scholar({ map, project, card, gateway, classics }) {
       $("#scholarPapers").append(b);
     }
   }
-  function open() {
-    panel(
-      title,
-      '<div id="importer"><h3>' +
-        t("Find a researcher", "查找学者") +
-        '</h3><input id="scholarId" placeholder="' +
-        t(
-          "Name, OpenAlex author ID or ORCID",
-          "姓名、OpenAlex 作者号或 ORCID",
-        ) +
-        '"><button id="syncAuthor">' +
-        t("Find public works", "查找公开作品") +
-        "</button><h3>Google Scholar · BibTeX / DOI</h3><p>" +
-        t(
-          "1. Select works in Google Scholar and export BibTeX. 2. Paste the entries or a DOI list below.",
-          "1. 在 Google Scholar 勾选论文，导出 BibTeX。2. 粘贴条目或 DOI 列表。",
-        ) +
-        '</p><textarea id="bib" rows="5" spellcheck="false" placeholder="@article{…}"></textarea><small>' +
-        t(
-          "Parsed on this device. Matching sends only DOIs or titles to the catalogue and OpenAlex. No Google account access.",
-          "本机解析。匹配时只查询 DOI 或题名，不访问 Google 账号。",
-        ) +
-        '</small><button id="importWorks">' +
-        t("Match & project", "匹配并投影") +
-        '</button><div id="feedback" role="status"></div></div>',
-    );
-    const owner = $("#feedback");
+  function open(guide = null) {
+    if (!guide) {
+      panel(
+        title,
+        '<div id="importer"><h3>' +
+          t("Find a researcher", "查找学者") +
+          '</h3><input id="scholarId" placeholder="' +
+          t(
+            "Name, OpenAlex author ID or ORCID",
+            "姓名、OpenAlex 作者号或 ORCID",
+          ) +
+          '"><button id="syncAuthor">' +
+          t("Find public works", "查找公开作品") +
+          "</button><h3>Google Scholar · BibTeX / DOI</h3><p>" +
+          t(
+            "1. Select works in Google Scholar and export BibTeX. 2. Paste the entries or a DOI list below.",
+            "1. 在 Google Scholar 勾选论文，导出 BibTeX。2. 粘贴条目或 DOI 列表。",
+          ) +
+          '</p><textarea id="bib" rows="5" spellcheck="false" placeholder="@article{…}"></textarea><small>' +
+          t(
+            "Parsed on this device. Matching sends only DOIs or titles to the catalogue and OpenAlex. No Google account access.",
+            "本机解析。匹配时只查询 DOI 或题名，不访问 Google 账号。",
+          ) +
+          '</small><button id="importWorks">' +
+          t("Match & project", "匹配并投影") +
+          '</button><div id="feedback" role="status"></div></div>',
+      );
+    }
+    const owner = guide ? document.createElement("span") : $("#feedback");
     let ticket = 0;
     function run(fn) {
       const id = ++ticket;
@@ -405,6 +417,14 @@ export function scholar({ map, project, card, gateway, classics }) {
           per_page: 5,
         });
         if (!current()) return;
+        if (guide) {
+          const exact = list.results.filter(
+            (x) => normalize(x.display_name) === normalize(q),
+          );
+          if (exact.length !== 1 || !/^A[0-9]+$/.test(key(exact[0].id)))
+            return null;
+          return author(key(exact[0].id), current);
+        }
         owner.textContent = list.results?.length
           ? t("Choose an author", "选择学者")
           : t("No author found.", "未找到匹配学者。");
@@ -453,13 +473,14 @@ export function scholar({ map, project, card, gateway, classics }) {
       }
       if (!papers.length) throw Error();
       if (current())
-        await report(
+        return await report(
           name,
           papers,
           partial || papers.length < total
             ? t("Partial results.", "仅部分结果。")
             : "",
-          owner,
+          guide ? null : owner,
+          guide?.signal,
         );
     }
     async function match(records, current, label) {
@@ -540,7 +561,7 @@ export function scholar({ map, project, card, gateway, classics }) {
       }
       await flush();
       if (current())
-        await report(
+        return await report(
           label,
           rows,
           t("Matched ", "已匹配 ") +
@@ -548,9 +569,11 @@ export function scholar({ map, project, card, gateway, classics }) {
             " / " +
             records.length +
             (incomplete ? t(" · Lookup incomplete.", " · 部分查询失败。") : ""),
-          owner,
+          guide ? null : owner,
+          guide?.signal,
         );
     }
+    if (guide) return author(guide.q, () => !guide.signal.aborted);
     $("#syncAuthor").onclick = () =>
       run((check) => author($("#scholarId").value.trim(), check));
     $("#importWorks").onclick = () =>
@@ -565,7 +588,7 @@ export function scholar({ map, project, card, gateway, classics }) {
   document.addEventListener("atlas-project", (e) =>
     report(e.detail.name, e.detail.papers, "", e.detail.owner),
   );
-  $("#mine").onclick = open;
+  $("#mine").onclick = () => open();
   new MutationObserver(() => {
     if ($("#drawer").hidden || !$("#scholarReport")) map.trail([]);
   }).observe($("#drawer"), {
@@ -574,4 +597,5 @@ export function scholar({ map, project, card, gateway, classics }) {
     childList: true,
     subtree: true,
   });
+  return (q, signal) => open({ q, signal });
 }

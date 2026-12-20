@@ -63,16 +63,75 @@ export function relief(buffer, canvas, refresh) {
         refresh();
       }),
   );
-  function update(scope, year, z) {
+  let mean = 0,
+    gain = 1,
+    weight = 0,
+    rise = 0,
+    metric = 0;
+  function update(scope, year, z, x, y, layer) {
     const time = Math.max(0, Math.min(23, year));
     index =
       (scope === "core" ? 96 : 0) + mode * 24 + Math.min(22, Math.floor(time));
     blend = time === 23 ? 1 : time % 1;
-    scale = 0.19 / Math.max(1, z ** 0.93);
+    const fade = Math.max(0, Math.min(1, (z - 1.5) / 3));
+    weight = fade * fade * (3 - 2 * fade);
+    const f = Math.max(0, Math.min(1, (z - 2.2) / 1.8));
+    rise = f * f * (3 - 2 * f);
+    metric =
+      mode === 2 ? 1 : mode === 3 ? 5 : layer === 1 || layer === 5 ? layer : 0;
+    // Heights live in viewport units. Normalize vertices before triangulation.
+    scale = (0.19 + 0.066 * weight) / Math.max(1, z);
+    if (!weight) return;
+    let sum = 0,
+      squares = 0,
+      mass = 0;
+    const radius = 64 / z + 1;
+    for (
+      let j = Math.max(0, Math.floor(y * 128 - radius));
+      j <= Math.min(128, y * 128 + radius);
+      j++
+    ) {
+      for (
+        let i = Math.max(0, Math.floor(x * 128 - radius));
+        i <= Math.min(128, x * 128 + radius);
+        i++
+      ) {
+        const w =
+          Math.max(
+            0,
+            1 - ((i - x * 128) ** 2 + (j - y * 128) ** 2) / (radius * radius),
+          ) ** 2;
+        const v = raw(j * 129 + i);
+        mass += w;
+        sum += v * w;
+        squares += w * v * v;
+      }
+    }
+    mean = sum / Math.max(1, mass);
+    const sigma = Math.sqrt(
+      Math.max(0, squares / Math.max(1, mass) - mean * mean),
+    );
+    gain = Math.min(36, 0.335 / Math.max(0.006, sigma));
   }
-  function value(i) {
+  function raw(i) {
     const p = index * stride + i;
     return (grid[p] + (grid[p + stride] - grid[p]) * blend - 128) / 127;
+  }
+  function value(i) {
+    const v = raw(i);
+    return weight
+      ? v + weight * (0.68 * Math.tanh((v - mean) * gain) + 0.25 * v - v)
+      : v;
+  }
+  function lift(data, offset) {
+    if (!rise || !data) return 0;
+    const v =
+      offset == null
+        ? data[metric === 1 ? 1 : metric === 5 ? 2 : 0]
+        : data[offset + (metric === 1 ? 10 : metric === 5 ? 14 : 15)];
+    if (metric && v === 255) return 0;
+    const u = v / (metric ? 254 : 255);
+    return scale * rise * (metric ? 0.54 * u : 0.69 * u);
   }
   function height(x, y) {
     const u = Math.max(0, Math.min(128, x * 128)),
@@ -91,15 +150,22 @@ export function relief(buffer, canvas, refresh) {
           value(i + side) * (1 - dx))
     );
   }
-  return { update, height, grid, params: () => [index, blend, scale, mode] };
+  return {
+    update,
+    height,
+    grid,
+    lift,
+    params: () => [index, blend, scale, mode, mean, gain, weight, rise, metric],
+  };
 }
 
 export const elevationShader = `
 uniform highp sampler2DArray dem;
-uniform vec4 surface;
+uniform vec4 surface;uniform vec4 reliefWindow;uniform int impactMetric;
 float sampleLevel(ivec2 p){
  int k=int(surface.x);
- return (mix(texelFetch(dem,ivec3(p,k),0).r,texelFetch(dem,ivec3(p,k+1),0).r,surface.y)*255.-128.)/127.;
+ float v=(mix(texelFetch(dem,ivec3(p,k),0).r,texelFetch(dem,ivec3(p,k+1),0).r,surface.y)*255.-128.)/127.;
+ return mix(v,.68*tanh((v-reliefWindow.x)*reliefWindow.y)+.25*v,reliefWindow.z);
 }
 float levelAt(vec2 xy){
  vec2 a=clamp(xy,0.,1.)*128.;
@@ -159,8 +225,12 @@ export function mesh(gl, prog, grid) {
   gl.vertexAttribI4ui(4, 0, 0, 0, 0);
   const mode = gl.getUniformLocation(prog, "meshPass"),
     surface = gl.getUniformLocation(prog, "surface");
+  const local = gl.getUniformLocation(prog, "reliefWindow"),
+    impact = gl.getUniformLocation(prog, "impactMetric");
   return function render(params, enabled) {
-    gl.uniform4fv(surface, params);
+    gl.uniform4fv(surface, params.slice(0, 4));
+    gl.uniform4fv(local, params.slice(4, 8));
+    gl.uniform1i(impact, params[8]);
     if (!enabled) return;
     const { vao, count } = document.body.classList.contains("moving")
       ? coarse
@@ -181,7 +251,7 @@ in vec3 land;
 void terrainColor(){
  float h=land.z/.13,m=abs(h);
  float lines=abs(fract(h*17.+.5)-.5);
- float ridge=1.-smoothstep(0.,.015+fwidth(h)*15.,lines);
+ float ridge=1.-smoothstep(0.,.032+fwidth(h)*12.,lines);
  vec2 g=abs(fract(land.xy*128.+.5)-.5)/max(fwidth(land.xy*128.),vec2(.001));
  float wire=1.-smoothstep(.0,.85,min(g.x,g.y));
  vec3 norm=normalize(cross(dFdx(land),dFdy(land)));
@@ -191,5 +261,7 @@ void terrainColor(){
  vec3 top=h<0.?vec3(.54,.36,.99):vec3(1.,.57,.27);
  vec3 color=mix(mix(low,mid,smoothstep(.0,.5,m)),top,smoothstep(.45,.94,m));
  if(!dark)color*=.66;
- result=vec4(color*(shade+.18*wire+.51*ridge),smoothstep(.012,.19,m)*(.36+.27*ridge+.18*wire));
+ vec2 edge=min(land.xy,1.-land.xy);
+ float margin=smoothstep(.0,.048,min(edge.x,edge.y));
+ result=vec4(color*(shade+.18*wire+.51*ridge),margin*smoothstep(.012,.19,m)*(.32+.27*ridge+.18*wire));
 }`;

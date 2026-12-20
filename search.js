@@ -347,7 +347,7 @@ export function search({ layout, marks, ref, map, setYear, onPaper }) {
       const paper = p.remoteOnly
         ? await api.loadRemote(p)
         : await api.resolve(p);
-      if (token === selection) card(paper);
+      if (token === selection) card({ ...paper, boost: p.boost });
     } catch {
       if (token === selection) toast("未能读取这篇论文的书目信息，请稍后重试");
     }
@@ -515,7 +515,7 @@ export function search({ layout, marks, ref, map, setYear, onPaper }) {
     if (found.length) return card(found[0]);
     lookup(true);
   };
-  scholar({ map, project, card, gateway, classics });
+  const scholars = scholar({ map, project, card, gateway, classics });
   $("#baseline").onclick = async () => {
     const { pair } = await fetch("data/guides.json").then((r) => r.json());
     compare(...pair);
@@ -538,6 +538,11 @@ export function search({ layout, marks, ref, map, setYear, onPaper }) {
     pick,
     twin,
     feed: api.feed,
+    classics,
+    card,
+    project,
+    gateway,
+    scholars,
     async openWork(w) {
       if (instant(w).length) return card(instant(w)[0]);
       const token = ++selection;

@@ -40,7 +40,7 @@ uniform vec3 palette[27];
 uniform float opacity;
 uniform bool dark;
 uniform bool mist;
-uniform bool landmark;
+uniform bool landmark;uniform bool columnPass;out float columnT;out float across;uniform float beamWidth;
 out vec4 ink;
 out vec2 light;
 void main(){
@@ -55,7 +55,13 @@ void main(){
   }
   float phase=float((paper*2654435761u)>>16u)/65536.;
   float age=options.x+1.-yf.x-phase*.55;
-  gl_Position=project(xy,disk.w==0.?0.:levelAt(xy)); if(gl_Position.w<.045){gl_Position=vec4(3.,0.,0.,1.);return;}
+  float base=disk.w==0.?0.:levelAt(xy);
+  float metric=impactMetric==1?metrics.x:extra.x;
+  float u=extra.y/255.;
+  float lift=reliefWindow.w*(impactMetric==0?.69*u:(metric>254.?0.:.54*metric/254.));
+  columnT=columnPass?float(gl_VertexID/2):1.;
+  across=float(gl_VertexID%2)*2.-1.;
+  gl_Position=project(xy,base+lift*columnT); if(gl_Position.w<.045){gl_Position=vec4(3.,0.,0.,1.);return;}
   if(age<=0.){gl_Position.x=3.*gl_Position.w;gl_PointSize=1.;return;}
   int m=int(options.y);
   float v=m==5?extra.x:(m==0?0.:metrics[m-1]);
@@ -80,16 +86,27 @@ void main(){
   ink=vec4(mix(c,mix(vec3(.4,1.,.94),vec3(1.,.81,.42),phase),flare*.89),
            opacity*(missing?.18:gain)*visible*(1.+flare*2.));
   light=vec2(smoothstep(.72,.97,impact),flare);
+  if(columnPass){
+    gl_Position.x+=across*beamWidth*gl_Position.w*(landmark?1.52:.62);
+    if(lift<.003)gl_Position=vec4(3.,0.,0.,1.);
+    ink=vec4(mix(c,vec3(1.,.82,.47),.26),visible*opacity*(landmark?1.:.022+.68*lift*lift));
+  }
 }`;
 const fs = `#version 300 es
 precision mediump float;
 uniform bool dark;
-in vec4 ink;
+in vec4 ink;in float columnT;in float across;uniform bool columnPass;
 in vec2 light;
 out vec4 result;
 ${reliefFragment}
 void main(){
  if(meshPass){terrainColor();return;}
+ if(columnPass){
+    float core=exp(-across*across*24.);
+    float glow=exp(-across*across*3.);
+    float falloff=(core+.27*glow)*(.38+.68*columnT)+glow*exp(-columnT*29.);
+    result=vec4(ink.rgb,ink.a*falloff);return;
+ }
  vec2 p=abs(gl_PointCoord*2.-1.);
  float r=dot(p,p);
  if(r>1.)discard;
@@ -120,7 +137,9 @@ function renderer(canvas) {
     throw Error(gl.getProgramInfoLog(prog));
   gl.useProgram(prog);
   const loc = (k) => gl.getUniformLocation(prog, k);
-  const opt = loc("options");
+  const opt = loc("options"),
+    column = loc("columnPass"),
+    beam = loc("beamWidth");
   const paletteLoc = loc("palette[0]"),
     alpha = loc("opacity"),
     dark = loc("dark"),
@@ -166,6 +185,7 @@ function renderer(canvas) {
       gl.clear(gl.COLOR_BUFFER_BIT);
       bindProjection(gl, prog, camera);
       gl.uniform4fv(opt, options);
+      gl.uniform1f(beam, 10 / innerWidth);
       terrain(params, camera[0][3] !== 0);
       for (const { tile: t, weight } of tiles) {
         gl.uniform1f(alpha, weight);
@@ -176,6 +196,17 @@ function renderer(canvas) {
         gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, false, 16, 10);
         gl.vertexAttribPointer(3, 2, gl.UNSIGNED_BYTE, false, 16, 14);
         gl.vertexAttribIPointer(4, 1, gl.UNSIGNED_INT, 16, 0);
+        if (
+          camera[0][3] !== 0 &&
+          params[7] > 0 &&
+          !document.body.classList.contains("moving")
+        ) {
+          gl.uniform1i(column, 1);
+          for (let j = 0; j < 5; j++) gl.vertexAttribDivisor(j, 1);
+          gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, t.b.length / 16);
+          for (let j = 0; j < 5; j++) gl.vertexAttribDivisor(j, 0);
+          gl.uniform1i(column, 0);
+        }
         gl.drawArrays(gl.POINTS, 0, t.b.length / 16);
       }
     },
@@ -215,8 +246,8 @@ export async function createMap({ layout, marks, pick, toast }) {
     if (!r.ok) throw Error(path);
     return binary ? r.arrayBuffer() : r.json();
   };
-  const [tiles, network, fields, source, frozen, dem, deep] = await Promise.all(
-    [
+  const [tiles, network, fields, source, frozen, dem, deep, impact] =
+    await Promise.all([
       file("tiles.json"),
       file("links.json"),
       fieldMap(layout, file, colors),
@@ -224,8 +255,8 @@ export async function createMap({ layout, marks, pick, toast }) {
       fetch("landmarks/supergiants.json").then((r) => r.json()),
       file("terrain.bin", true),
       file("detail.bin", true),
-    ],
-  );
+      file("spires.bin", true),
+    ]);
   const surface = relief(dem, el, () => redraw());
   camera.state.surface = surface;
   gpu?.init(surface.grid);
@@ -240,10 +271,12 @@ export async function createMap({ layout, marks, pick, toast }) {
     hover,
     ticket = 0,
     selected = null;
+  if (impact.byteLength !== 3 * source.length) throw Error("Impact data");
   const stars = source.map(
     ([id, w, year, field, title, x, y, sx, sy, semantic], index) => ({
       // The semantic cohort is sorted by descending observed citations.
       milestone: index < 100,
+      boost: new Uint8Array(impact, index * 3, 3),
       id,
       w,
       year,
@@ -288,7 +321,9 @@ export async function createMap({ layout, marks, pick, toast }) {
     motionBytes[i * 16 + 15] = 140;
   });
   const movingStars = batch(motionBytes.slice(0, 16 * 6000));
-  let trail = [];
+  let trail = [],
+    guiding = [],
+    timeline = false;
   const catalog = new Map(stars.map((s) => [s.w, s]));
   const pages = new Map();
   const profile = async (w) => {
@@ -338,7 +373,7 @@ export async function createMap({ layout, marks, pick, toast }) {
   let ax = 0,
     ay = 0;
   function bounds() {
-    surface.update(scope, year, z);
+    surface.update(scope, year, z, x, y, mode);
     W = w0 * z;
     H = h0 * z;
     ox = ax - W * x;
@@ -448,6 +483,7 @@ export async function createMap({ layout, marks, pick, toast }) {
             u[j / 2 + 2] / 65535,
             u[j / 2 + 3] / 65535,
             b[j + 8] + 2000,
+            surface.lift(b, j),
           );
           if (X < 0 || X > w || Y < 0 || Y > h) continue;
           const m = b[j + 9 + mode];
@@ -524,6 +560,7 @@ export async function createMap({ layout, marks, pick, toast }) {
         row = Math.floor(Y / gap),
         key = col + ":" + row;
       if (m.star) {
+        if (guiding.length) return;
         if (
           X < 12 ||
           X > w - 12 ||
@@ -548,7 +585,7 @@ export async function createMap({ layout, marks, pick, toast }) {
       )
         return;
       occupied.add(key);
-      if (scope === "core" && gpu && m.star) {
+      if ((scope === "core" || (orbit.enabled && z > 2.2)) && gpu && m.star) {
         luminous.push(m);
         hit.push({ obj: m, X, Y, r, animated: true });
         return;
@@ -600,23 +637,38 @@ export async function createMap({ layout, marks, pick, toast }) {
         const global = scope === "global",
           x = global ? m.sx : m.x,
           y = global ? m.sy : m.y;
-        const [X, Y] = camera.point(x, y, m.year);
+        const raised = orbit.enabled && z > 2.2;
+        const qx = raised ? Math.round(x * 65535) / 65535 : x,
+          qy = raised ? Math.round(y * 65535) / 65535 : y;
+        const [X, Y] = camera.point(qx, qy, m.year, m.boost);
         if (X < 0 || Y < 0 || X > w || Y > h) continue;
         point(
-          global ? (m.globalPoint ??= { ...m, x, y }) : m,
+          raised
+            ? { ...m, x: qx, y: qy }
+            : global
+              ? (m.globalPoint ??= { ...m, x, y })
+              : m,
           X,
           Y,
           4.4 + smooth(lod / 2),
           colors[m.field],
         );
       }
-      if (scope === "global" && dark) {
+      if (scope === "global" && dark && !guiding.length) {
         // Dim satellites are actual titled works and use their own hit radii.
         const density = Math.max(0.085, Math.min(1, 0.36 + lod * 0.26));
         const moving = document.body.classList.contains("moving");
         for (const m of stars) {
           if (!m.title) continue;
-          const [X, Y] = camera.point(m.sx, m.sy, m.year);
+          const x =
+              orbit.enabled && z > 2.2
+                ? Math.round(m.sx * 65535) / 65535
+                : m.sx,
+            y =
+              orbit.enabled && z > 2.2
+                ? Math.round(m.sy * 65535) / 65535
+                : m.sy;
+          const [X, Y] = camera.point(x, y, m.year, m.boost);
           if (X < 0 || Y < 0 || X > w || Y > h) continue;
           const k = (Math.imul(m.id, 2654435761) >>> 16) / 65536;
           const r = (0.38 + 1.24 * k ** 4) * (1 + 0.37 * smooth(lod / 3));
@@ -629,7 +681,7 @@ export async function createMap({ layout, marks, pick, toast }) {
           p.fill();
           if (r >= 1)
             hit.push({
-              obj: (m.globalPoint ??= { ...m, x: m.sx, y: m.sy }),
+              obj: { ...m, x, y },
               X,
               Y,
               r,
@@ -651,12 +703,18 @@ export async function createMap({ layout, marks, pick, toast }) {
         v.setUint16(j + 6, Math.round(65535 * m.y), true);
         b[j + 8] = m.year - 2000;
         b[j + 9] = m.field;
-        b[j + 15] = m.milestone ? 255 : 120;
+        b[j + 15] = m.boost[0];
+        b[j + 10] = m.boost[1];
+        b[j + 14] = m.boost[2];
       });
       highlights = { landmark: true, b, buffer: gpu.upload(b) };
     }
     if (gpu) glow();
-    if (z > 4 && !document.body.classList.contains("playing")) {
+    if (
+      !guiding.length &&
+      z > 4 &&
+      !document.body.classList.contains("playing")
+    ) {
       l.save();
       l.font = "500 12px Arial,sans-serif";
       l.textAlign = "left";
@@ -697,7 +755,7 @@ export async function createMap({ layout, marks, pick, toast }) {
         l.fillStyle = dark ? "#e3eef7" : "#21283b";
         l.fillText(text, a + 7, b + 16);
         hit.push({ obj: m, X, Y, box });
-        if (++labels === 7) break;
+        if (++labels === 5) break;
       }
       l.restore();
     }
@@ -713,6 +771,56 @@ export async function createMap({ layout, marks, pick, toast }) {
         beacon(l, X, Y, 8, "#ffba49", true);
         hit.push({ obj: trail[i], X, Y, r: 9 });
       });
+      l.restore();
+    }
+    if (guiding.length) {
+      const points = guiding.map((m) =>
+        camera.point(m.x, m.y, m.year, m.boost),
+      );
+      l.save();
+      l.strokeStyle = dark ? "#ffd586" : "#ad660b";
+      l.lineWidth = 2;
+      l.shadowColor = "#efab43";
+      l.shadowBlur = 11;
+      l.beginPath();
+      if (!timeline && points.length === 2) {
+        const [a, b] = points;
+        l.moveTo(...a);
+        l.quadraticCurveTo(
+          (a[0] + b[0]) / 2,
+          Math.min(a[1], b[1]) - (w < 761 ? 89 : Math.min(260, h * 0.29)),
+          ...b,
+        );
+      } else for (const [a, b] of points) l.lineTo(a, b);
+      l.stroke();
+      for (const [i, [u, v]] of points.entries()) {
+        const m = guiding[i];
+        beacon(l, u, v, timeline ? 7 : 15, "#ffbf51", true);
+        l.beginPath();
+        l.arc(u, v, timeline ? 7 : 19, 0, 2 * Math.PI);
+        l.stroke();
+        if (!timeline) {
+          const [bx, by] = camera.point(m.x, m.y);
+          l.beginPath();
+          l.moveTo(bx, by);
+          l.lineTo(u, v);
+          l.lineWidth = 1.4;
+          l.stroke();
+          beacon(l, bx, by, 4, "#ffc35b", false);
+          const label = (m.giant?.alias || m.title || m.doi || "").slice(0, 35);
+          l.font = "600 14px system-ui,sans-serif";
+          l.textAlign = "center";
+          const length = l.measureText(label).width + 26;
+          l.fillStyle = dark ? "#211d17" : "#fff9ec";
+          l.beginPath();
+          l.roundRect(u - length / 2, v + 28, length, 30, 10);
+          l.fill();
+          l.lineWidth = 1;
+          l.stroke();
+          l.fillStyle = dark ? "#ffe2a5" : "#895000";
+          l.fillText(label, u, v + 48);
+        }
+      }
       l.restore();
     }
     if (showSelection) {
@@ -735,7 +843,7 @@ export async function createMap({ layout, marks, pick, toast }) {
     }
   }
   function ensureData() {
-    if (z <= 3.5) return;
+    if (z <= 3.5 || guiding.length) return;
     const inView = ({ x, y }) => {
       const [u, v] = camera.point(x, y);
       return u > 0 && u < w && v > 0 && v < h;
@@ -1032,14 +1140,15 @@ export async function createMap({ layout, marks, pick, toast }) {
       yy = y,
       zz = z,
       target =
-        a && !a.key
+        a?.zoom ??
+        (a && !a.key
           ? Math.max(z, 4)
           : a
             ? Math.min(
                 maxZoom,
                 Math.max(a.type === "fields" ? 2.7 : 5, 0.29 / a.r),
               )
-            : 1;
+            : 1);
     const X = a ? a.x : 0.5,
       Y = a ? a.y : 0.5;
     function next(t) {
@@ -1090,7 +1199,12 @@ export async function createMap({ layout, marks, pick, toast }) {
           if (weight < 0.08 || age(year, b[j + 8], ids[j / 4]) < 0.04) continue;
           const x = u[j / 2 + 2] / 65535,
             y = u[j / 2 + 3] / 65535;
-          const [screenX, screenY] = camera.point(x, y, b[j + 8] + 2000);
+          const [screenX, screenY] = camera.point(
+            x,
+            y,
+            b[j + 8] + 2000,
+            surface.lift(b, j),
+          );
           const d = (screenX - X) ** 2 + (screenY - Y) ** 2;
           const r =
             ((gpu
@@ -1100,13 +1214,15 @@ export async function createMap({ layout, marks, pick, toast }) {
               : 1.05 + b[j + 15] / 130) *
               dot) /
             2;
-          if (d <= r * r && d <= best) {
+          if (d <= r * r && d < best) {
             best = d;
             const id = ids[j / 4];
+            const boost = [b[j + 15], b[j + 10], b[j + 14]];
             result = known.has(id)
-              ? { ...known.get(id), x, y }
+              ? { ...known.get(id), x, y, boost }
               : {
                   id,
+                  boost,
                   x,
                   y,
                   field: b[j + 9],
@@ -1300,6 +1416,61 @@ export async function createMap({ layout, marks, pick, toast }) {
   await load();
   ready = true;
   return {
+    peak(mode, year) {
+      const off =
+        ((document.body.dataset.scope === "core" ? 96 : 0) +
+          mode * 24 +
+          year -
+          2000) *
+        129 ** 2;
+      let k = 0;
+      for (let i = 1; i < 129 ** 2; i++)
+        if (surface.grid[off + i] > surface.grid[off + k]) k = i;
+      if (surface.grid[off + k] <= 128) throw Error("no peak");
+      const u = (k % 129) / 128,
+        v = Math.floor(k / 129) / 128;
+      const near = fields.regions
+        .filter((a) => a.type === "subfields")
+        .sort(
+          (a, b) => Math.hypot(a.x - u, a.y - v) - Math.hypot(b.x - u, b.y - v),
+        )[0];
+      return { title: near.name, x: u, y: v };
+    },
+    guide(rows, isTrail = false) {
+      guiding = rows;
+      timeline = isTrail;
+      el.dataset.guided = rows.length;
+      if (!rows.length) {
+        redraw();
+        return;
+      }
+      stopCoast();
+      stopWheel();
+      selected = null;
+      const xs = rows.map((r) => r.x),
+        ys = rows.map((r) => r.y),
+        left = Math.min(...xs),
+        right = Math.max(...xs),
+        top = Math.min(...ys),
+        bottom = Math.max(...ys);
+      const k = Math.max(
+        0.55,
+        Math.min(
+          maxZoom,
+          rows.length === 1 ? 4.8 : rows.length === 2 ? 15 : 5,
+          (w < 761 ? 0.42 : 0.32) / Math.max(0.001, right - left),
+          0.32 / Math.max(0.001, bottom - top),
+        ),
+      );
+      const u =
+        (left + right) / 2 +
+        (ax - (w < 761 ? w * 0.5 : (w - 410) / 2)) / (w0 * k);
+      const v =
+        (top + bottom) / 2 + (ay - (w < 761 ? h * 0.29 : h * 0.55)) / (h0 * k);
+      orbit.pitch = 0.74;
+      orbit.yaw = -0.08;
+      fly({ key: "guide", x: u, y: v, zoom: k });
+    },
     trail(rows) {
       if (!rows.length && !trail.length) return;
       trail = rows;

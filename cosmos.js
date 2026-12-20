@@ -27,7 +27,8 @@ export function optics(canvas) {
     const a = (u - x) * stretch,
       b = v - y,
       d = state.enabled
-        ? state.surface.height(u, v) + boost / Math.max(1, z)
+        ? state.surface.height(u, v) +
+          (typeof boost === "number" ? boost : state.surface.lift(boost))
         : 0;
     const r = sy * a + cy * b,
       q = 1 - depth * (sp * r + cp * d);
@@ -48,7 +49,10 @@ export function optics(canvas) {
     const corners = [];
     for (const u of [0, w])
       for (const v of [0, h])
-        for (const d of [-state.surface.params()[2], state.surface.params()[2]])
+        for (const d of [
+          -state.surface.params()[2],
+          1.69 * state.surface.params()[2],
+        ])
           corners.push(plane(u, v, d));
     const a = corners.map((v) => v[0]),
       b = corners.map((v) => v[1]);
@@ -230,7 +234,11 @@ export function giants(data, fields, pick) {
       x: zone.x,
       y: zone.y,
       year: d.publication_year,
-      boost: 0,
+      boost: [
+        Math.min(255, Math.floor(22 * Math.log1p(d.cited_by_count || 0))),
+        255,
+        255,
+      ],
       giant: d,
       title: d.title,
     };
@@ -271,6 +279,12 @@ export function giants(data, fields, pick) {
             y < b[1] + b[3] + 4,
         ),
       );
+      const [bx, by] = camera.point(p.x, p.y);
+      const line = btn.querySelector("b");
+      line.style.height = Math.hypot(bx - x, by - y) + "px";
+      line.style.top = "8px";
+      line.style.transformOrigin = "50% 0";
+      line.style.transform = "rotate(" + Math.atan2(x - bx, by - y) + "rad)";
       btn.style.left = x + "px";
       btn.style.top = y + "px";
       const width = btn.textContent.length * (compact ? 5.7 : 6.6) + 18;

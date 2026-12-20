@@ -163,7 +163,11 @@ export async function fieldMap(layout, file, colors) {
         l.strokeStyle = "white";
         l.stroke();
       }
-      if (alpha < 0.25) continue;
+      if (
+        alpha < 0.25 ||
+        (document.body.classList.contains("asking") && level > 0)
+      )
+        continue;
       hit.push({ X, Y, r: radius, obj: a });
 
       const size = level ? 12 : count > 15000000 ? 17 : 14;

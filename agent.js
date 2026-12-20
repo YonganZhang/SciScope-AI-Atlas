@@ -27,8 +27,10 @@ export function startAgent(ctx) {
     t("Explain the macro findings", "解释宏观发现"),
   ];
   root.innerHTML =
-    '<div class="agentHead"><span><svg width="22" height="22" viewBox="0 0 24 24"><path d="M12 1Q12 12 23 12Q12 12 12 23Q12 12 1 12Q12 12 12 1Z" fill="currentColor"/></svg></span><div><strong>Ask SciScope-AI Agent</strong><small>' +
-    t("Local Tool Agent · Grounded", "本地工具智能体 · 证据驱动") +
+    '<div class="agentHead"><span><svg width="22" height="22" viewBox="0 0 24 24"><path d="M12 1Q12 12 23 12Q12 12 12 23Q12 12 1 12Q12 12 12 1Z" fill="currentColor"/></svg></span><div><strong>' +
+    t("SciScope-AI Agent", "AI 智能体") +
+    "</strong><small>" +
+    t("Local tools · Grounded", "本地工具 · 证据驱动") +
     '</small></div><button id="agentClose" aria-label="' +
     t("Close", "关闭") +
     '">×</button></div><div id="dialogue"><div id="response" aria-live="polite"></div><div id="suggest"></div></div><form id="agentForm"><input maxlength="240" required autocomplete="off" id="question" placeholder="' +
